@@ -62,18 +62,20 @@ const VEL = 0.03;
 const GIRO = 0.04;
 const RADIO = 60;
 const SENS = 0.008;
+const FRANJA = 56;
+const FOV = Math.PI / 3;
+const COL = 2;
+const MARGEN = 0.2;
 
-let tam, ox, oy, bw, bh, by, rectSup;
+let bw, bh, by, rectSup, tamMini;
 function ajustar() {
   c.width = window.innerWidth;
   c.height = window.innerHeight;
   bh = 70;
   by = c.height - bh;
-  oy = 56;
-  tam = Math.floor(Math.min(c.width / mapa[0].length, (by - oy) / mapa.length));
-  ox = Math.floor((c.width - tam * mapa[0].length) / 2);
   bw = c.width / 4;
   rectSup = { x: c.width - 110, y: 6, w: 100, h: 44 };
+  tamMini = Math.floor(Math.min(c.width * 0.25, 120) / mapa[0].length);
 }
 ajustar();
 addEventListener("resize", ajustar);
@@ -113,7 +115,7 @@ function leerBotones(e) {
 
 function joyInicio(e) {
   for (const t of e.changedTouches) {
-    if (t.clientY < oy) continue;
+    if (t.clientY < FRANJA) continue;
     if (t.clientX < c.width / 2 && joy.id === null) {
       joy.id = t.identifier;
       joy.cx = t.clientX;
@@ -221,6 +223,11 @@ function esPared(x, y) {
   return mapa[Math.floor(y)][Math.floor(x)] === 1;
 }
 
+function choca(x, y) {
+  return esPared(x - MARGEN, y - MARGEN) || esPared(x + MARGEN, y - MARGEN) ||
+         esPared(x - MARGEN, y + MARGEN) || esPared(x + MARGEN, y + MARGEN);
+}
+
 function actualizar() {
   if (teclas["arrowleft"] || teclas["a"] || activo[0]) jugador.angulo -= GIRO;
   if (teclas["arrowright"] || teclas["d"] || activo[3]) jugador.angulo += GIRO;
@@ -237,8 +244,95 @@ function actualizar() {
 
   const nx = jugador.x + dx;
   const ny = jugador.y + dy;
-  if (!esPared(nx, jugador.y)) jugador.x = nx;
-  if (!esPared(jugador.x, ny)) jugador.y = ny;
+  if (!choca(nx, jugador.y)) jugador.x = nx;
+  if (!choca(jugador.x, ny)) jugador.y = ny;
+}
+
+function lanzarRayo(angulo) {
+  const dirX = Math.cos(angulo);
+  const dirY = Math.sin(angulo);
+  let mapX = Math.floor(jugador.x);
+  let mapY = Math.floor(jugador.y);
+  const deltaX = Math.abs(1 / dirX);
+  const deltaY = Math.abs(1 / dirY);
+  let pasoX, pasoY, distX, distY;
+
+  if (dirX < 0) {
+    pasoX = -1;
+    distX = (jugador.x - mapX) * deltaX;
+  } else {
+    pasoX = 1;
+    distX = (mapX + 1 - jugador.x) * deltaX;
+  }
+  if (dirY < 0) {
+    pasoY = -1;
+    distY = (jugador.y - mapY) * deltaY;
+  } else {
+    pasoY = 1;
+    distY = (mapY + 1 - jugador.y) * deltaY;
+  }
+
+  let lado = 0;
+  while (mapa[mapY][mapX] === 0) {
+    if (distX < distY) {
+      distX += deltaX;
+      mapX += pasoX;
+      lado = 0;
+    } else {
+      distY += deltaY;
+      mapY += pasoY;
+      lado = 1;
+    }
+  }
+  const dist = lado === 0 ? distX - deltaX : distY - deltaY;
+  return { dist: dist, lado: lado };
+}
+
+function dibujar3D() {
+  const ancho = c.width;
+  const alto = c.height;
+
+  ctx.fillStyle = "#334";
+  ctx.fillRect(0, 0, ancho, alto / 2);
+  ctx.fillStyle = "#555";
+  ctx.fillRect(0, alto / 2, ancho, alto / 2);
+
+  const distProy = (ancho / 2) / Math.tan(FOV / 2);
+  for (let x = 0; x < ancho; x += COL) {
+    const anguloRayo = jugador.angulo + Math.atan((x - ancho / 2) / distProy);
+    const r = lanzarRayo(anguloRayo);
+    const dist = Math.max(0.05, r.dist * Math.cos(anguloRayo - jugador.angulo));
+    const altura = distProy / dist;
+
+    const brillo = Math.max(0.25, 1 - dist / 10);
+    const base = r.lado === 0 ? 210 : 150;
+    const v = Math.floor(base * brillo);
+    ctx.fillStyle = "rgb(" + v + "," + v + "," + v + ")";
+    ctx.fillRect(x, (alto - altura) / 2, COL, altura);
+  }
+}
+
+function dibujarMinimapa() {
+  const m = tamMini;
+  for (let f = 0; f < mapa.length; f++) {
+    for (let col = 0; col < mapa[f].length; col++) {
+      ctx.fillStyle = mapa[f][col] === 1 ? "rgba(200,200,200,0.8)" : "rgba(0,0,0,0.5)";
+      ctx.fillRect(8 + col * m, 8 + f * m, m - 1, m - 1);
+    }
+  }
+  const px = 8 + jugador.x * m;
+  const py = 8 + jugador.y * m;
+  ctx.fillStyle = "red";
+  ctx.beginPath();
+  ctx.arc(px, py, m / 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "yellow";
+  ctx.beginPath();
+  ctx.moveTo(px, py);
+  ctx.lineTo(px + Math.cos(jugador.angulo) * m,
+             py + Math.sin(jugador.angulo) * m);
+  ctx.stroke();
 }
 
 function dibujarBotonSup(texto) {
@@ -323,30 +417,8 @@ function dibujarJoystick() {
 }
 
 function dibujarJuego() {
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, c.width, c.height);
-
-  for (let f = 0; f < mapa.length; f++) {
-    for (let col = 0; col < mapa[f].length; col++) {
-      ctx.fillStyle = mapa[f][col] === 1 ? "gray" : "#222";
-      ctx.fillRect(ox + col * tam, oy + f * tam, tam - 1, tam - 1);
-    }
-  }
-
-  const px = ox + jugador.x * tam;
-  const py = oy + jugador.y * tam;
-  ctx.fillStyle = "red";
-  ctx.beginPath();
-  ctx.arc(px, py, tam / 4, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "yellow";
-  ctx.beginPath();
-  ctx.moveTo(px, py);
-  ctx.lineTo(px + Math.cos(jugador.angulo) * tam / 2,
-             py + Math.sin(jugador.angulo) * tam / 2);
-  ctx.stroke();
+  dibujar3D();
+  dibujarMinimapa();
 
   if (controles === "botones") {
     ctx.font = "28px sans-serif";
