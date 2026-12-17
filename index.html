@@ -58,19 +58,28 @@ const mapa = [
   [1,1,1,1,1,1,1,1]
 ];
 const jugador = { x: 1.5, y: 1.5, angulo: 0 };
-const VEL = 0.03;
-const GIRO = 0.04;
+const VEL = 1.8;
+const GIRO = 2.4;
 const RADIO = 60;
 const SENS = 0.008;
 const FRANJA = 56;
 const FOV = Math.PI / 3;
-const COL = 2;
 const MARGEN = 0.2;
+const RES = 320;
+const MOSTRAR_FPS = true;
+
+function rgb(r, g, b) {
+  return (255 << 24) | (b << 16) | (g << 8) | r;
+}
+const COLOR_TECHO = rgb(51, 51, 68);
+const COLOR_SUELO = rgb(85, 85, 85);
 
 const TEX = 64;
+const NIVELES = 16;
 const textura = document.createElement("canvas");
 textura.width = TEX;
 textura.height = TEX;
+const texNivel = [];
 
 function crearTextura() {
   const t = textura.getContext("2d");
@@ -85,10 +94,41 @@ function crearTextura() {
       t.fillRect(x, fila * 8, 1, 8);
     }
   }
+  const base = new Uint32Array(t.getImageData(0, 0, TEX, TEX).data.buffer);
+  for (let n = 0; n < NIVELES; n++) {
+    const f = 1 - 0.85 * n / (NIVELES - 1);
+    const sombreada = new Uint32Array(TEX * TEX);
+    for (let i = 0; i < TEX * TEX; i++) {
+      const p = base[i];
+      sombreada[i] = rgb((p & 255) * f, ((p >> 8) & 255) * f, ((p >> 16) & 255) * f);
+    }
+    texNivel.push(sombreada);
+  }
 }
 crearTextura();
 
+const buf = document.createElement("canvas");
+const bctx = buf.getContext("2d");
+let imagen, datos, resX, resY, distProy;
+const minimapa = document.createElement("canvas");
+const instantanea = document.createElement("canvas");
+const rayo = { dist: 0, lado: 0, u: 0 };
+
 let bw, bh, by, rectSup, tamMini;
+
+function construirMinimapa() {
+  const m = tamMini;
+  minimapa.width = mapa[0].length * m;
+  minimapa.height = mapa.length * m;
+  const t = minimapa.getContext("2d");
+  for (let f = 0; f < mapa.length; f++) {
+    for (let col = 0; col < mapa[f].length; col++) {
+      t.fillStyle = mapa[f][col] === 1 ? "rgba(200,200,200,0.8)" : "rgba(0,0,0,0.5)";
+      t.fillRect(col * m, f * m, m - 1, m - 1);
+    }
+  }
+}
+
 function ajustar() {
   c.width = window.innerWidth;
   c.height = window.innerHeight;
@@ -97,17 +137,36 @@ function ajustar() {
   bw = c.width / 4;
   rectSup = { x: c.width - 110, y: 6, w: 100, h: 44 };
   tamMini = Math.floor(Math.min(c.width * 0.25, 120) / mapa[0].length);
+  construirMinimapa();
+
+  const escala = RES / Math.max(c.width, c.height);
+  resX = Math.max(1, Math.round(c.width * escala));
+  resY = Math.max(1, Math.round(c.height * escala));
+  buf.width = resX;
+  buf.height = resY;
+  imagen = bctx.createImageData(resX, resY);
+  datos = new Uint32Array(imagen.data.buffer);
+  distProy = (resX / 2) / Math.tan(FOV / 2);
 }
 ajustar();
 addEventListener("resize", ajustar);
+
+function irA(nuevo) {
+  if (nuevo === "pausa" && estado === "juego") {
+    instantanea.width = c.width;
+    instantanea.height = c.height;
+    instantanea.getContext("2d").drawImage(c, 0, 0);
+  }
+  estado = nuevo;
+}
 
 const teclas = {};
 addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
   teclas[k] = true;
   if (k === "escape" || k === "p") {
-    if (estado === "juego") estado = "pausa";
-    else if (estado === "pausa") estado = "juego";
+    if (estado === "juego") irA("pausa");
+    else if (estado === "pausa") irA("juego");
   }
 });
 addEventListener("keyup", e => teclas[e.key.toLowerCase()] = false);
@@ -219,7 +278,7 @@ c.addEventListener("pointerdown", e => {
     for (let i = 0; i < opciones.length; i++) {
       if (dentro(x, y, rectMenu(i))) {
         volverA = estado;
-        estado = opciones[i].destino;
+        irA(opciones[i].destino);
         break;
       }
     }
@@ -235,7 +294,7 @@ c.addEventListener("pointerdown", e => {
     }
     if (dentro(x, y, rectSup)) {
       soltarControles();
-      estado = estado === "juego" ? "pausa" : volverA;
+      irA(estado === "juego" ? "pausa" : volverA);
     }
   }
 });
@@ -249,9 +308,9 @@ function choca(x, y) {
          esPared(x - MARGEN, y + MARGEN) || esPared(x + MARGEN, y + MARGEN);
 }
 
-function actualizar() {
-  if (teclas["arrowleft"] || teclas["a"] || activo[0]) jugador.angulo -= GIRO;
-  if (teclas["arrowright"] || teclas["d"] || activo[3]) jugador.angulo += GIRO;
+function actualizar(dt) {
+  if (teclas["arrowleft"] || teclas["a"] || activo[0]) jugador.angulo -= GIRO * dt;
+  if (teclas["arrowright"] || teclas["d"] || activo[3]) jugador.angulo += GIRO * dt;
 
   let adelante = 0;
   if (teclas["arrowup"] || teclas["w"] || activo[1]) adelante += 1;
@@ -260,8 +319,8 @@ function actualizar() {
   const lado = joy.dx;
 
   const a = jugador.angulo;
-  const dx = (Math.cos(a) * adelante - Math.sin(a) * lado) * VEL;
-  const dy = (Math.sin(a) * adelante + Math.cos(a) * lado) * VEL;
+  const dx = (Math.cos(a) * adelante - Math.sin(a) * lado) * VEL * dt;
+  const dy = (Math.sin(a) * adelante + Math.cos(a) * lado) * VEL * dt;
 
   const nx = jugador.x + dx;
   const ny = jugador.y + dy;
@@ -269,13 +328,11 @@ function actualizar() {
   if (!choca(jugador.x, ny)) jugador.y = ny;
 }
 
-function lanzarRayo(angulo) {
-  const dirX = Math.cos(angulo);
-  const dirY = Math.sin(angulo);
+function lanzarRayo(dirX, dirY) {
   let mapX = Math.floor(jugador.x);
   let mapY = Math.floor(jugador.y);
-  const deltaX = Math.abs(1 / dirX);
-  const deltaY = Math.abs(1 / dirY);
+  const deltaX = dirX === 0 ? 1e30 : Math.abs(1 / dirX);
+  const deltaY = dirY === 0 ? 1e30 : Math.abs(1 / dirY);
   let pasoX, pasoY, distX, distY;
 
   if (dirX < 0) {
@@ -307,50 +364,62 @@ function lanzarRayo(angulo) {
   }
   const dist = lado === 0 ? distX - deltaX : distY - deltaY;
 
-  let golpe;
-  if (lado === 0) golpe = jugador.y + dist * dirY;
-  else golpe = jugador.x + dist * dirX;
+  const golpe = lado === 0 ? jugador.y + dist * dirY : jugador.x + dist * dirX;
   let u = golpe - Math.floor(golpe);
   if ((lado === 0 && dirX > 0) || (lado === 1 && dirY < 0)) u = 1 - u;
 
-  return { dist: dist, lado: lado, u: u };
+  rayo.dist = dist;
+  rayo.lado = lado;
+  rayo.u = u;
 }
 
 function dibujar3D() {
-  const ancho = c.width;
-  const alto = c.height;
-  ctx.imageSmoothingEnabled = false;
+  const w = resX;
+  const h = resY;
+  const d = datos;
+  const mitad = h >> 1;
+  d.fill(COLOR_TECHO, 0, mitad * w);
+  d.fill(COLOR_SUELO, mitad * w);
 
-  ctx.fillStyle = "#334";
-  ctx.fillRect(0, 0, ancho, alto / 2);
-  ctx.fillStyle = "#555";
-  ctx.fillRect(0, alto / 2, ancho, alto / 2);
+  const dirX = Math.cos(jugador.angulo);
+  const dirY = Math.sin(jugador.angulo);
+  const plano = Math.tan(FOV / 2);
+  const planoX = -dirY * plano;
+  const planoY = dirX * plano;
 
-  const distProy = (ancho / 2) / Math.tan(FOV / 2);
-  for (let x = 0; x < ancho; x += COL) {
-    const anguloRayo = jugador.angulo + Math.atan((x - ancho / 2) / distProy);
-    const r = lanzarRayo(anguloRayo);
-    const dist = Math.max(0.05, r.dist * Math.cos(anguloRayo - jugador.angulo));
+  for (let x = 0; x < w; x++) {
+    const camX = 2 * x / w - 1;
+    lanzarRayo(dirX + planoX * camX, dirY + planoY * camX);
+
+    const dist = Math.max(0.05, rayo.dist);
     const altura = distProy / dist;
-    const y0 = (alto - altura) / 2;
+    const inicio = (h - altura) / 2;
+    const y0 = Math.max(0, Math.round(inicio));
+    const y1 = Math.min(h, Math.round(inicio + altura));
 
-    const texX = Math.min(TEX - 1, Math.floor(r.u * TEX));
-    ctx.drawImage(textura, texX, 0, 1, TEX, x, y0, COL, altura);
+    const brillo = Math.max(0.25, 1 - dist / 10) * (rayo.lado === 0 ? 1 : 0.7);
+    const nivel = Math.min(NIVELES - 1, ((1 - brillo) * (NIVELES - 1) / 0.85 + 0.5) | 0);
+    const tex = texNivel[nivel];
+    const texX = Math.min(TEX - 1, (rayo.u * TEX) | 0);
 
-    const brillo = Math.max(0.25, 1 - dist / 10) * (r.lado === 0 ? 1 : 0.7);
-    ctx.fillStyle = "rgba(0,0,0," + (1 - brillo) + ")";
-    ctx.fillRect(x, y0, COL, altura);
+    const paso = TEX / altura;
+    let texPos = Math.max(0, (y0 - inicio) * paso);
+    let pos = y0 * w + x;
+    for (let y = y0; y < y1; y++) {
+      d[pos] = tex[(((texPos | 0) & 63) << 6) + texX];
+      texPos += paso;
+      pos += w;
+    }
   }
+
+  bctx.putImageData(imagen, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(buf, 0, 0, w, h, 0, 0, c.width, c.height);
 }
 
 function dibujarMinimapa() {
   const m = tamMini;
-  for (let f = 0; f < mapa.length; f++) {
-    for (let col = 0; col < mapa[f].length; col++) {
-      ctx.fillStyle = mapa[f][col] === 1 ? "rgba(200,200,200,0.8)" : "rgba(0,0,0,0.5)";
-      ctx.fillRect(8 + col * m, 8 + f * m, m - 1, m - 1);
-    }
-  }
+  ctx.drawImage(minimapa, 8, 8);
   const px = 8 + jugador.x * m;
   const py = 8 + jugador.y * m;
   ctx.fillStyle = "red";
@@ -447,6 +516,18 @@ function dibujarJoystick() {
   ctx.fillText("Desliza para girar", c.width * 0.75, c.height - 40);
 }
 
+let fpsTexto = "";
+let fpsCuenta = 0;
+let fpsTiempo = 0;
+function contarFps(t) {
+  fpsCuenta++;
+  if (t - fpsTiempo >= 500) {
+    fpsTexto = Math.round(fpsCuenta * 1000 / (t - fpsTiempo)) + " fps";
+    fpsCuenta = 0;
+    fpsTiempo = t;
+  }
+}
+
 function dibujarJuego() {
   dibujar3D();
   dibujarMinimapa();
@@ -466,14 +547,27 @@ function dibujarJuego() {
   }
 
   dibujarBotonSup("Pausa");
+
+  if (MOSTRAR_FPS) {
+    ctx.fillStyle = "yellow";
+    ctx.font = "14px sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(fpsTexto, 8, 16 + mapa.length * tamMini);
+  }
 }
 
-function bucle() {
+let tAnterior = 0;
+function bucle(t) {
+  const dt = Math.min(0.05, (t - tAnterior) / 1000);
+  tAnterior = t;
+  contarFps(t);
+
   if (estado === "juego") {
-    actualizar();
+    actualizar(dt);
     dibujarJuego();
   } else if (estado === "pausa") {
-    dibujarJuego();
+    ctx.drawImage(instantanea, 0, 0, c.width, c.height);
     dibujarMenu();
   } else if (menus[estado]) {
     dibujarMenu();
@@ -484,7 +578,7 @@ function bucle() {
   }
   requestAnimationFrame(bucle);
 }
-bucle();
+requestAnimationFrame(bucle);
 </script>
 </body>
 </html>
