@@ -14,6 +14,7 @@ const c = document.getElementById("pantalla");
 const ctx = c.getContext("2d");
 
 let estado = "menu";
+let volverA = "menu";
 const menus = {
   menu: {
     titulo: "Test",
@@ -27,10 +28,25 @@ const menus = {
     titulo: "Pausa",
     opciones: [
       { texto: "Continuar", destino: "juego" },
+      { texto: "Opciones", destino: "opciones" },
       { texto: "Salir al menú", destino: "menu" }
     ]
   }
 };
+
+const tiposControl = ["botones", "joystick"];
+const textosControl = ["Botones", "Joystick"];
+let controles = "botones";
+try {
+  controles = localStorage.getItem("controles");
+} catch (e) {}
+if (controles !== "joystick") controles = "botones";
+
+function guardarAjustes() {
+  try {
+    localStorage.setItem("controles", controles);
+  } catch (e) {}
+}
 
 const mapa = [
   [1,1,1,1,1,1,1,1],
@@ -44,6 +60,8 @@ const mapa = [
 const jugador = { x: 1.5, y: 1.5, angulo: 0 };
 const VEL = 0.03;
 const GIRO = 0.04;
+const RADIO = 60;
+const SENS = 0.008;
 
 let tam, ox, oy, bw, bh, by, rectSup;
 function ajustar() {
@@ -73,20 +91,86 @@ addEventListener("keyup", e => teclas[e.key.toLowerCase()] = false);
 
 const botones = ["◀", "▲", "▼", "▶"];
 const activo = [false, false, false, false];
+const joy = { id: null, cx: 0, cy: 0, dx: 0, dy: 0 };
+const mirar = { id: null, x: 0 };
 
-function leerToques(e) {
-  e.preventDefault();
+function soltarControles() {
   activo.fill(false);
-  if (estado !== "juego") return;
+  joy.id = null;
+  joy.dx = 0;
+  joy.dy = 0;
+  mirar.id = null;
+}
+
+function leerBotones(e) {
+  activo.fill(false);
   for (const t of e.touches) {
     if (t.clientY > by) {
       activo[Math.min(3, Math.floor(t.clientX / bw))] = true;
     }
   }
 }
-c.addEventListener("touchstart", leerToques);
-c.addEventListener("touchmove", leerToques);
-c.addEventListener("touchend", leerToques);
+
+function joyInicio(e) {
+  for (const t of e.changedTouches) {
+    if (t.clientY < oy) continue;
+    if (t.clientX < c.width / 2 && joy.id === null) {
+      joy.id = t.identifier;
+      joy.cx = t.clientX;
+      joy.cy = t.clientY;
+      joy.dx = 0;
+      joy.dy = 0;
+    } else if (t.clientX >= c.width / 2 && mirar.id === null) {
+      mirar.id = t.identifier;
+      mirar.x = t.clientX;
+    }
+  }
+}
+
+function joyMover(e) {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joy.id) {
+      let dx = (t.clientX - joy.cx) / RADIO;
+      let dy = (t.clientY - joy.cy) / RADIO;
+      const largo = Math.hypot(dx, dy);
+      if (largo > 1) {
+        dx /= largo;
+        dy /= largo;
+      }
+      joy.dx = dx;
+      joy.dy = dy;
+    } else if (t.identifier === mirar.id) {
+      jugador.angulo += (t.clientX - mirar.x) * SENS;
+      mirar.x = t.clientX;
+    }
+  }
+}
+
+function joyFin(e) {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joy.id) {
+      joy.id = null;
+      joy.dx = 0;
+      joy.dy = 0;
+    }
+    if (t.identifier === mirar.id) mirar.id = null;
+  }
+}
+
+function alTocar(e) {
+  e.preventDefault();
+  if (estado !== "juego") {
+    soltarControles();
+    return;
+  }
+  if (controles === "botones") leerBotones(e);
+  else if (e.type === "touchstart") joyInicio(e);
+  else if (e.type === "touchmove") joyMover(e);
+  else joyFin(e);
+}
+["touchstart", "touchmove", "touchend", "touchcancel"].forEach(nombre => {
+  c.addEventListener(nombre, alTocar);
+});
 
 function dentro(px, py, r) {
   return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
@@ -97,6 +181,13 @@ function rectMenu(i) {
   return { x: (c.width - w) / 2, y: c.height * 0.32 + i * 72, w: w, h: 56 };
 }
 
+function rectControl(i) {
+  const w = Math.min(c.width * 0.35, 200);
+  const sep = 16;
+  const x0 = c.width / 2 - w - sep / 2;
+  return { x: x0 + i * (w + sep), y: c.height * 0.42, w: w, h: 56 };
+}
+
 c.addEventListener("pointerdown", e => {
   const x = e.clientX;
   const y = e.clientY;
@@ -104,128 +195,5 @@ c.addEventListener("pointerdown", e => {
     const opciones = menus[estado].opciones;
     for (let i = 0; i < opciones.length; i++) {
       if (dentro(x, y, rectMenu(i))) {
-        estado = opciones[i].destino;
-        break;
-      }
-    }
-  } else if (dentro(x, y, rectSup)) {
-    activo.fill(false);
-    estado = estado === "juego" ? "pausa" : "menu";
-  }
-});
-
-function esPared(x, y) {
-  return mapa[Math.floor(y)][Math.floor(x)] === 1;
-}
-
-function actualizar() {
-  if (teclas["arrowleft"] || teclas["a"] || activo[0]) jugador.angulo -= GIRO;
-  if (teclas["arrowright"] || teclas["d"] || activo[3]) jugador.angulo += GIRO;
-
-  let paso = 0;
-  if (teclas["arrowup"] || teclas["w"] || activo[1]) paso = VEL;
-  if (teclas["arrowdown"] || teclas["s"] || activo[2]) paso = -VEL;
-
-  const nx = jugador.x + Math.cos(jugador.angulo) * paso;
-  const ny = jugador.y + Math.sin(jugador.angulo) * paso;
-  if (!esPared(nx, jugador.y)) jugador.x = nx;
-  if (!esPared(jugador.x, ny)) jugador.y = ny;
-}
-
-function dibujarBotonSup(texto) {
-  ctx.fillStyle = "rgba(255,255,255,0.2)";
-  ctx.fillRect(rectSup.x, rectSup.y, rectSup.w, rectSup.h);
-  ctx.fillStyle = "white";
-  ctx.font = "22px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(texto, rectSup.x + rectSup.w / 2, rectSup.y + rectSup.h / 2);
-}
-
-function dibujarMenu() {
-  const m = menus[estado];
-  ctx.fillStyle = estado === "pausa" ? "rgba(0,0,0,0.7)" : "#000";
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "red";
-  ctx.font = "bold 56px sans-serif";
-  ctx.fillText(m.titulo, c.width / 2, c.height * 0.15);
-  ctx.font = "26px sans-serif";
-  for (let i = 0; i < m.opciones.length; i++) {
-    const r = rectMenu(i);
-    ctx.fillStyle = "#333";
-    ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.fillStyle = "white";
-    ctx.fillText(m.opciones[i].texto, r.x + r.w / 2, r.y + r.h / 2);
-  }
-}
-
-function dibujarPantallaVacia() {
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = "white";
-  ctx.font = "26px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const titulo = estado === "editor" ? "Editor de niveles" : "Opciones";
-  ctx.fillText(titulo + " (próximamente)", c.width / 2, c.height / 2);
-  dibujarBotonSup("Volver");
-}
-
-function dibujarJuego() {
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, c.width, c.height);
-
-  for (let f = 0; f < mapa.length; f++) {
-    for (let col = 0; col < mapa[f].length; col++) {
-      ctx.fillStyle = mapa[f][col] === 1 ? "gray" : "#222";
-      ctx.fillRect(ox + col * tam, oy + f * tam, tam - 1, tam - 1);
-    }
-  }
-
-  const px = ox + jugador.x * tam;
-  const py = oy + jugador.y * tam;
-  ctx.fillStyle = "red";
-  ctx.beginPath();
-  ctx.arc(px, py, tam / 4, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = "yellow";
-  ctx.beginPath();
-  ctx.moveTo(px, py);
-  ctx.lineTo(px + Math.cos(jugador.angulo) * tam / 2,
-             py + Math.sin(jugador.angulo) * tam / 2);
-  ctx.stroke();
-
-  ctx.font = "28px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  for (let i = 0; i < 4; i++) {
-    ctx.fillStyle = activo[i] ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.2)";
-    ctx.fillRect(i * bw, by, bw - 4, bh);
-    ctx.fillStyle = "white";
-    ctx.fillText(botones[i], i * bw + bw / 2, by + bh / 2);
-  }
-
-  dibujarBotonSup("Pausa");
-}
-
-function bucle() {
-  if (estado === "juego") {
-    actualizar();
-    dibujarJuego();
-  } else if (estado === "pausa") {
-    dibujarJuego();
-    dibujarMenu();
-  } else if (menus[estado]) {
-    dibujarMenu();
-  } else {
-    dibujarPantallaVacia();
-  }
-  requestAnimationFrame(bucle);
-}
-bucle();
-</script>
-</body>
-</html>
+        volverA = estado;
+        est
