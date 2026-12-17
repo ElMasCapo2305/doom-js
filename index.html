@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html>
-<body style="margin:0;background:#000">
+<body style="margin:0;background:#000;touch-action:none">
 <canvas id="pantalla"></canvas>
 <script>
 const c = document.getElementById("pantalla");
@@ -18,19 +18,91 @@ const mapa = [
   [1,1,1,1,1,1,1,1]
 ];
 const tam = Math.floor(c.width / 8);
-const jugador = { x: 1.5, y: 1.5 };
+const jugador = { x: 1.5, y: 1.5, angulo: 0 };
+const VEL = 0.03;
+const GIRO = 0.04;
 
-for (let f = 0; f < mapa.length; f++) {
-  for (let col = 0; col < mapa[f].length; col++) {
-    ctx.fillStyle = mapa[f][col] === 1 ? "gray" : "#222";
-    ctx.fillRect(col * tam, f * tam, tam - 1, tam - 1);
+const teclas = {};
+addEventListener("keydown", e => teclas[e.key.toLowerCase()] = true);
+addEventListener("keyup", e => teclas[e.key.toLowerCase()] = false);
+
+const botones = ["◀", "▲", "▼", "▶"];
+const activo = [false, false, false, false];
+const bw = c.width / 4;
+const bh = 90;
+const by = c.height - bh;
+
+function leerToques(e) {
+  e.preventDefault();
+  activo.fill(false);
+  for (const t of e.touches) {
+    if (t.clientY > by) {
+      activo[Math.min(3, Math.floor(t.clientX / bw))] = true;
+    }
+  }
+}
+c.addEventListener("touchstart", leerToques);
+c.addEventListener("touchmove", leerToques);
+c.addEventListener("touchend", leerToques);
+
+function esPared(x, y) {
+  return mapa[Math.floor(y)][Math.floor(x)] === 1;
+}
+
+function actualizar() {
+  if (teclas["arrowleft"] || teclas["a"] || activo[0]) jugador.angulo -= GIRO;
+  if (teclas["arrowright"] || teclas["d"] || activo[3]) jugador.angulo += GIRO;
+
+  let paso = 0;
+  if (teclas["arrowup"] || teclas["w"] || activo[1]) paso = VEL;
+  if (teclas["arrowdown"] || teclas["s"] || activo[2]) paso = -VEL;
+
+  const nx = jugador.x + Math.cos(jugador.angulo) * paso;
+  const ny = jugador.y + Math.sin(jugador.angulo) * paso;
+  if (!esPared(nx, jugador.y)) jugador.x = nx;
+  if (!esPared(jugador.x, ny)) jugador.y = ny;
+}
+
+function dibujar() {
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  for (let f = 0; f < mapa.length; f++) {
+    for (let col = 0; col < mapa[f].length; col++) {
+      ctx.fillStyle = mapa[f][col] === 1 ? "gray" : "#222";
+      ctx.fillRect(col * tam, f * tam, tam - 1, tam - 1);
+    }
+  }
+
+  const px = jugador.x * tam;
+  const py = jugador.y * tam;
+  ctx.fillStyle = "red";
+  ctx.beginPath();
+  ctx.arc(px, py, tam / 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = "yellow";
+  ctx.beginPath();
+  ctx.moveTo(px, py);
+  ctx.lineTo(px + Math.cos(jugador.angulo) * tam / 2,
+             py + Math.sin(jugador.angulo) * tam / 2);
+  ctx.stroke();
+
+  ctx.font = "32px sans-serif";
+  ctx.textAlign = "center";
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = activo[i] ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.2)";
+    ctx.fillRect(i * bw, by, bw - 4, bh);
+    ctx.fillStyle = "white";
+    ctx.fillText(botones[i], i * bw + bw / 2, by + 58);
   }
 }
 
-ctx.fillStyle = "red";
-ctx.beginPath();
-ctx.arc(jugador.x * tam, jugador.y * tam, tam / 4, 0, Math.PI * 2);
-ctx.fill();
+function bucle() {
+  actualizar();
+  dibujar();
+  requestAnimationFrame(bucle);
+}
+bucle();
 </script>
 </body>
 </html>
