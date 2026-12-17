@@ -7,8 +7,30 @@ const c = document.getElementById("pantalla");
 c.width = window.innerWidth;
 c.height = window.innerHeight;
 const ctx = c.getContext("2d");
+
+const mapa = [
+  [1,1,1,1,1,1,1,1],
+  [1,0,0,0,0,0,0,1],
+  [1,0,1,0,0,1,0,1],
+  [1,0,0,0,0,0,0,1],
+  [1,0,0,1,0,0,0,1],
+  [1,0,0,0,0,0,0,1],
+  [1,1,1,1,1,1,1,1]
+];
+const tam = Math.floor(c.width / 8);
+const jugador = { x: 1.5, y: 1.5 };
+
+for (let f = 0; f < mapa.length; f++) {
+  for (let col = 0; col < mapa[f].length; col++) {
+    ctx.fillStyle = mapa[f][col] === 1 ? "gray" : "#222";
+    ctx.fillRect(col * tam, f * tam, tam - 1, tam - 1);
+  }
+}
+
 ctx.fillStyle = "red";
-ctx.fillRect(50, 50, 200, 100);
+ctx.beginPath();
+ctx.arc(jugador.x * tam, jugador.y * tam, tam / 4, 0, Math.PI * 2);
+ctx.fill();
 </script>
 </body>
 </html>
