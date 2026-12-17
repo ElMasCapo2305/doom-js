@@ -8,6 +8,13 @@ c.width = window.innerWidth;
 c.height = window.innerHeight;
 const ctx = c.getContext("2d");
 
+let estado = "menu";
+const opcionesMenu = [
+  { texto: "Jugar", destino: "juego" },
+  { texto: "Editor de niveles", destino: "editor" },
+  { texto: "Opciones", destino: "opciones" }
+];
+
 const mapa = [
   [1,1,1,1,1,1,1,1],
   [1,0,0,0,0,0,0,1],
@@ -45,6 +52,29 @@ c.addEventListener("touchstart", leerToques);
 c.addEventListener("touchmove", leerToques);
 c.addEventListener("touchend", leerToques);
 
+function dentro(px, py, r) {
+  return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+function rectMenu(i) {
+  const w = c.width * 0.7;
+  return { x: (c.width - w) / 2, y: c.height * 0.35 + i * 80, w: w, h: 60 };
+}
+const rectVolver = { x: c.width - 110, y: by - 60, w: 100, h: 44 };
+
+c.addEventListener("pointerdown", e => {
+  if (estado === "menu") {
+    for (let i = 0; i < opcionesMenu.length; i++) {
+      if (dentro(e.clientX, e.clientY, rectMenu(i))) {
+        estado = opcionesMenu[i].destino;
+      }
+    }
+  } else if (dentro(e.clientX, e.clientY, rectVolver)) {
+    activo.fill(false);
+    estado = "menu";
+  }
+});
+
 function esPared(x, y) {
   return mapa[Math.floor(y)][Math.floor(x)] === 1;
 }
@@ -63,7 +93,48 @@ function actualizar() {
   if (!esPared(jugador.x, ny)) jugador.y = ny;
 }
 
-function dibujar() {
+function dibujarVolver() {
+  ctx.fillStyle = "rgba(255,255,255,0.2)";
+  ctx.fillRect(rectVolver.x, rectVolver.y, rectVolver.w, rectVolver.h);
+  ctx.fillStyle = "white";
+  ctx.font = "22px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("Menú", rectVolver.x + rectVolver.w / 2,
+               rectVolver.y + rectVolver.h / 2);
+}
+
+function dibujarMenu() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "red";
+  ctx.font = "bold 64px sans-serif";
+  ctx.fillText("Test", c.width / 2, c.height * 0.2);
+  ctx.font = "28px sans-serif";
+  for (let i = 0; i < opcionesMenu.length; i++) {
+    const r = rectMenu(i);
+    ctx.fillStyle = "#333";
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = "white";
+    ctx.fillText(opcionesMenu[i].texto, r.x + r.w / 2, r.y + r.h / 2);
+  }
+}
+
+function dibujarPantallaVacia() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "white";
+  ctx.font = "28px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const titulo = estado === "editor" ? "Editor de niveles" : "Opciones";
+  ctx.fillText(titulo + " (próximamente)", c.width / 2, c.height / 2);
+  dibujarVolver();
+}
+
+function dibujarJuego() {
   ctx.clearRect(0, 0, c.width, c.height);
 
   for (let f = 0; f < mapa.length; f++) {
@@ -89,17 +160,26 @@ function dibujar() {
 
   ctx.font = "32px sans-serif";
   ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
   for (let i = 0; i < 4; i++) {
     ctx.fillStyle = activo[i] ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.2)";
     ctx.fillRect(i * bw, by, bw - 4, bh);
     ctx.fillStyle = "white";
     ctx.fillText(botones[i], i * bw + bw / 2, by + 58);
   }
+
+  dibujarVolver();
 }
 
 function bucle() {
-  actualizar();
-  dibujar();
+  if (estado === "menu") {
+    dibujarMenu();
+  } else if (estado === "juego") {
+    actualizar();
+    dibujarJuego();
+  } else {
+    dibujarPantallaVacia();
+  }
   requestAnimationFrame(bucle);
 }
 bucle();
