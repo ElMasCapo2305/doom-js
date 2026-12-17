@@ -196,4 +196,192 @@ c.addEventListener("pointerdown", e => {
     for (let i = 0; i < opciones.length; i++) {
       if (dentro(x, y, rectMenu(i))) {
         volverA = estado;
-        est
+        estado = opciones[i].destino;
+        break;
+      }
+    }
+  } else {
+    if (estado === "opciones") {
+      for (let i = 0; i < tiposControl.length; i++) {
+        if (dentro(x, y, rectControl(i))) {
+          controles = tiposControl[i];
+          guardarAjustes();
+          soltarControles();
+        }
+      }
+    }
+    if (dentro(x, y, rectSup)) {
+      soltarControles();
+      estado = estado === "juego" ? "pausa" : volverA;
+    }
+  }
+});
+
+function esPared(x, y) {
+  return mapa[Math.floor(y)][Math.floor(x)] === 1;
+}
+
+function actualizar() {
+  if (teclas["arrowleft"] || teclas["a"] || activo[0]) jugador.angulo -= GIRO;
+  if (teclas["arrowright"] || teclas["d"] || activo[3]) jugador.angulo += GIRO;
+
+  let adelante = 0;
+  if (teclas["arrowup"] || teclas["w"] || activo[1]) adelante += 1;
+  if (teclas["arrowdown"] || teclas["s"] || activo[2]) adelante -= 1;
+  adelante -= joy.dy;
+  const lado = joy.dx;
+
+  const a = jugador.angulo;
+  const dx = (Math.cos(a) * adelante - Math.sin(a) * lado) * VEL;
+  const dy = (Math.sin(a) * adelante + Math.cos(a) * lado) * VEL;
+
+  const nx = jugador.x + dx;
+  const ny = jugador.y + dy;
+  if (!esPared(nx, jugador.y)) jugador.x = nx;
+  if (!esPared(jugador.x, ny)) jugador.y = ny;
+}
+
+function dibujarBotonSup(texto) {
+  ctx.fillStyle = "rgba(255,255,255,0.2)";
+  ctx.fillRect(rectSup.x, rectSup.y, rectSup.w, rectSup.h);
+  ctx.fillStyle = "white";
+  ctx.font = "22px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(texto, rectSup.x + rectSup.w / 2, rectSup.y + rectSup.h / 2);
+}
+
+function dibujarMenu() {
+  const m = menus[estado];
+  ctx.fillStyle = estado === "pausa" ? "rgba(0,0,0,0.7)" : "#000";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "red";
+  ctx.font = "bold 56px sans-serif";
+  ctx.fillText(m.titulo, c.width / 2, c.height * 0.15);
+  ctx.font = "26px sans-serif";
+  for (let i = 0; i < m.opciones.length; i++) {
+    const r = rectMenu(i);
+    ctx.fillStyle = "#333";
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = "white";
+    ctx.fillText(m.opciones[i].texto, r.x + r.w / 2, r.y + r.h / 2);
+  }
+}
+
+function dibujarOpciones() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "red";
+  ctx.font = "bold 56px sans-serif";
+  ctx.fillText("Opciones", c.width / 2, c.height * 0.15);
+  ctx.fillStyle = "white";
+  ctx.font = "26px sans-serif";
+  ctx.fillText("Controles", c.width / 2, c.height * 0.33);
+  for (let i = 0; i < tiposControl.length; i++) {
+    const r = rectControl(i);
+    ctx.fillStyle = controles === tiposControl[i] ? "#b00" : "#333";
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = "white";
+    ctx.fillText(textosControl[i], r.x + r.w / 2, r.y + r.h / 2);
+  }
+  dibujarBotonSup("Volver");
+}
+
+function dibujarPantallaVacia() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "white";
+  ctx.font = "26px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("Editor de niveles (próximamente)", c.width / 2, c.height / 2);
+  dibujarBotonSup("Volver");
+}
+
+function dibujarJoystick() {
+  const cx = joy.id !== null ? joy.cx : 110;
+  const cy = joy.id !== null ? joy.cy : c.height - 110;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "rgba(255,255,255,0.4)";
+  ctx.beginPath();
+  ctx.arc(cx, cy, RADIO, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.4)";
+  ctx.beginPath();
+  ctx.arc(cx + joy.dx * RADIO, cy + joy.dy * RADIO, RADIO / 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "rgba(255,255,255,0.3)";
+  ctx.font = "18px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("Desliza para girar", c.width * 0.75, c.height - 40);
+}
+
+function dibujarJuego() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, c.width, c.height);
+
+  for (let f = 0; f < mapa.length; f++) {
+    for (let col = 0; col < mapa[f].length; col++) {
+      ctx.fillStyle = mapa[f][col] === 1 ? "gray" : "#222";
+      ctx.fillRect(ox + col * tam, oy + f * tam, tam - 1, tam - 1);
+    }
+  }
+
+  const px = ox + jugador.x * tam;
+  const py = oy + jugador.y * tam;
+  ctx.fillStyle = "red";
+  ctx.beginPath();
+  ctx.arc(px, py, tam / 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "yellow";
+  ctx.beginPath();
+  ctx.moveTo(px, py);
+  ctx.lineTo(px + Math.cos(jugador.angulo) * tam / 2,
+             py + Math.sin(jugador.angulo) * tam / 2);
+  ctx.stroke();
+
+  if (controles === "botones") {
+    ctx.font = "28px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = activo[i] ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.2)";
+      ctx.fillRect(i * bw, by, bw - 4, bh);
+      ctx.fillStyle = "white";
+      ctx.fillText(botones[i], i * bw + bw / 2, by + bh / 2);
+    }
+  } else {
+    dibujarJoystick();
+  }
+
+  dibujarBotonSup("Pausa");
+}
+
+function bucle() {
+  if (estado === "juego") {
+    actualizar();
+    dibujarJuego();
+  } else if (estado === "pausa") {
+    dibujarJuego();
+    dibujarMenu();
+  } else if (menus[estado]) {
+    dibujarMenu();
+  } else if (estado === "opciones") {
+    dibujarOpciones();
+  } else {
+    dibujarPantallaVacia();
+  }
+  requestAnimationFrame(bucle);
+}
+bucle();
+</script>
+</body>
+</html>
