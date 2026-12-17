@@ -1,19 +1,36 @@
 <!DOCTYPE html>
 <html>
-<body style="margin:0;background:#000;touch-action:none">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html, body { margin: 0; overflow: hidden; background: #000; touch-action: none; }
+canvas { display: block; }
+</style>
+</head>
+<body>
 <canvas id="pantalla"></canvas>
 <script>
 const c = document.getElementById("pantalla");
-c.width = window.innerWidth;
-c.height = window.innerHeight;
 const ctx = c.getContext("2d");
 
 let estado = "menu";
-const opcionesMenu = [
-  { texto: "Jugar", destino: "juego" },
-  { texto: "Editor de niveles", destino: "editor" },
-  { texto: "Opciones", destino: "opciones" }
-];
+const menus = {
+  menu: {
+    titulo: "Test",
+    opciones: [
+      { texto: "Jugar", destino: "juego" },
+      { texto: "Editor de niveles", destino: "editor" },
+      { texto: "Opciones", destino: "opciones" }
+    ]
+  },
+  pausa: {
+    titulo: "Pausa",
+    opciones: [
+      { texto: "Continuar", destino: "juego" },
+      { texto: "Salir al menú", destino: "menu" }
+    ]
+  }
+};
 
 const mapa = [
   [1,1,1,1,1,1,1,1],
@@ -24,24 +41,43 @@ const mapa = [
   [1,0,0,0,0,0,0,1],
   [1,1,1,1,1,1,1,1]
 ];
-const tam = Math.floor(c.width / 8);
 const jugador = { x: 1.5, y: 1.5, angulo: 0 };
 const VEL = 0.03;
 const GIRO = 0.04;
 
+let tam, ox, oy, bw, bh, by, rectSup;
+function ajustar() {
+  c.width = window.innerWidth;
+  c.height = window.innerHeight;
+  bh = 70;
+  by = c.height - bh;
+  oy = 56;
+  tam = Math.floor(Math.min(c.width / mapa[0].length, (by - oy) / mapa.length));
+  ox = Math.floor((c.width - tam * mapa[0].length) / 2);
+  bw = c.width / 4;
+  rectSup = { x: c.width - 110, y: 6, w: 100, h: 44 };
+}
+ajustar();
+addEventListener("resize", ajustar);
+
 const teclas = {};
-addEventListener("keydown", e => teclas[e.key.toLowerCase()] = true);
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  teclas[k] = true;
+  if (k === "escape" || k === "p") {
+    if (estado === "juego") estado = "pausa";
+    else if (estado === "pausa") estado = "juego";
+  }
+});
 addEventListener("keyup", e => teclas[e.key.toLowerCase()] = false);
 
 const botones = ["◀", "▲", "▼", "▶"];
 const activo = [false, false, false, false];
-const bw = c.width / 4;
-const bh = 90;
-const by = c.height - bh;
 
 function leerToques(e) {
   e.preventDefault();
   activo.fill(false);
+  if (estado !== "juego") return;
   for (const t of e.touches) {
     if (t.clientY > by) {
       activo[Math.min(3, Math.floor(t.clientX / bw))] = true;
@@ -57,21 +93,24 @@ function dentro(px, py, r) {
 }
 
 function rectMenu(i) {
-  const w = c.width * 0.7;
-  return { x: (c.width - w) / 2, y: c.height * 0.35 + i * 80, w: w, h: 60 };
+  const w = Math.min(c.width * 0.7, 420);
+  return { x: (c.width - w) / 2, y: c.height * 0.32 + i * 72, w: w, h: 56 };
 }
-const rectVolver = { x: c.width - 110, y: by - 60, w: 100, h: 44 };
 
 c.addEventListener("pointerdown", e => {
-  if (estado === "menu") {
-    for (let i = 0; i < opcionesMenu.length; i++) {
-      if (dentro(e.clientX, e.clientY, rectMenu(i))) {
-        estado = opcionesMenu[i].destino;
+  const x = e.clientX;
+  const y = e.clientY;
+  if (menus[estado]) {
+    const opciones = menus[estado].opciones;
+    for (let i = 0; i < opciones.length; i++) {
+      if (dentro(x, y, rectMenu(i))) {
+        estado = opciones[i].destino;
+        break;
       }
     }
-  } else if (dentro(e.clientX, e.clientY, rectVolver)) {
+  } else if (dentro(x, y, rectSup)) {
     activo.fill(false);
-    estado = "menu";
+    estado = estado === "juego" ? "pausa" : "menu";
   }
 });
 
@@ -93,32 +132,32 @@ function actualizar() {
   if (!esPared(jugador.x, ny)) jugador.y = ny;
 }
 
-function dibujarVolver() {
+function dibujarBotonSup(texto) {
   ctx.fillStyle = "rgba(255,255,255,0.2)";
-  ctx.fillRect(rectVolver.x, rectVolver.y, rectVolver.w, rectVolver.h);
+  ctx.fillRect(rectSup.x, rectSup.y, rectSup.w, rectSup.h);
   ctx.fillStyle = "white";
   ctx.font = "22px sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("Menú", rectVolver.x + rectVolver.w / 2,
-               rectVolver.y + rectVolver.h / 2);
+  ctx.fillText(texto, rectSup.x + rectSup.w / 2, rectSup.y + rectSup.h / 2);
 }
 
 function dibujarMenu() {
-  ctx.fillStyle = "#000";
+  const m = menus[estado];
+  ctx.fillStyle = estado === "pausa" ? "rgba(0,0,0,0.7)" : "#000";
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "red";
-  ctx.font = "bold 64px sans-serif";
-  ctx.fillText("Test", c.width / 2, c.height * 0.2);
-  ctx.font = "28px sans-serif";
-  for (let i = 0; i < opcionesMenu.length; i++) {
+  ctx.font = "bold 56px sans-serif";
+  ctx.fillText(m.titulo, c.width / 2, c.height * 0.15);
+  ctx.font = "26px sans-serif";
+  for (let i = 0; i < m.opciones.length; i++) {
     const r = rectMenu(i);
     ctx.fillStyle = "#333";
     ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.fillStyle = "white";
-    ctx.fillText(opcionesMenu[i].texto, r.x + r.w / 2, r.y + r.h / 2);
+    ctx.fillText(m.opciones[i].texto, r.x + r.w / 2, r.y + r.h / 2);
   }
 }
 
@@ -126,26 +165,27 @@ function dibujarPantallaVacia() {
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.fillStyle = "white";
-  ctx.font = "28px sans-serif";
+  ctx.font = "26px sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const titulo = estado === "editor" ? "Editor de niveles" : "Opciones";
   ctx.fillText(titulo + " (próximamente)", c.width / 2, c.height / 2);
-  dibujarVolver();
+  dibujarBotonSup("Volver");
 }
 
 function dibujarJuego() {
-  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, c.width, c.height);
 
   for (let f = 0; f < mapa.length; f++) {
     for (let col = 0; col < mapa[f].length; col++) {
       ctx.fillStyle = mapa[f][col] === 1 ? "gray" : "#222";
-      ctx.fillRect(col * tam, f * tam, tam - 1, tam - 1);
+      ctx.fillRect(ox + col * tam, oy + f * tam, tam - 1, tam - 1);
     }
   }
 
-  const px = jugador.x * tam;
-  const py = jugador.y * tam;
+  const px = ox + jugador.x * tam;
+  const py = oy + jugador.y * tam;
   ctx.fillStyle = "red";
   ctx.beginPath();
   ctx.arc(px, py, tam / 4, 0, Math.PI * 2);
@@ -158,25 +198,28 @@ function dibujarJuego() {
              py + Math.sin(jugador.angulo) * tam / 2);
   ctx.stroke();
 
-  ctx.font = "32px sans-serif";
+  ctx.font = "28px sans-serif";
   ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
+  ctx.textBaseline = "middle";
   for (let i = 0; i < 4; i++) {
     ctx.fillStyle = activo[i] ? "rgba(255,255,255,0.5)" : "rgba(255,255,255,0.2)";
     ctx.fillRect(i * bw, by, bw - 4, bh);
     ctx.fillStyle = "white";
-    ctx.fillText(botones[i], i * bw + bw / 2, by + 58);
+    ctx.fillText(botones[i], i * bw + bw / 2, by + bh / 2);
   }
 
-  dibujarVolver();
+  dibujarBotonSup("Pausa");
 }
 
 function bucle() {
-  if (estado === "menu") {
-    dibujarMenu();
-  } else if (estado === "juego") {
+  if (estado === "juego") {
     actualizar();
     dibujarJuego();
+  } else if (estado === "pausa") {
+    dibujarJuego();
+    dibujarMenu();
+  } else if (menus[estado]) {
+    dibujarMenu();
   } else {
     dibujarPantallaVacia();
   }
