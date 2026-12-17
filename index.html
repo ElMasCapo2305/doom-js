@@ -67,6 +67,27 @@ const FOV = Math.PI / 3;
 const COL = 2;
 const MARGEN = 0.2;
 
+const TEX = 64;
+const textura = document.createElement("canvas");
+textura.width = TEX;
+textura.height = TEX;
+
+function crearTextura() {
+  const t = textura.getContext("2d");
+  for (let fila = 0; fila < 8; fila++) {
+    const desfase = fila % 2 === 0 ? 0 : 8;
+    for (let x = -desfase; x < TEX; x += 16) {
+      const rojo = 120 + Math.floor(Math.random() * 40);
+      t.fillStyle = "rgb(" + rojo + ",55,40)";
+      t.fillRect(x, fila * 8, 16, 8);
+      t.fillStyle = "#cbbba8";
+      t.fillRect(x, fila * 8, 16, 1);
+      t.fillRect(x, fila * 8, 1, 8);
+    }
+  }
+}
+crearTextura();
+
 let bw, bh, by, rectSup, tamMini;
 function ajustar() {
   c.width = window.innerWidth;
@@ -285,12 +306,20 @@ function lanzarRayo(angulo) {
     }
   }
   const dist = lado === 0 ? distX - deltaX : distY - deltaY;
-  return { dist: dist, lado: lado };
+
+  let golpe;
+  if (lado === 0) golpe = jugador.y + dist * dirY;
+  else golpe = jugador.x + dist * dirX;
+  let u = golpe - Math.floor(golpe);
+  if ((lado === 0 && dirX > 0) || (lado === 1 && dirY < 0)) u = 1 - u;
+
+  return { dist: dist, lado: lado, u: u };
 }
 
 function dibujar3D() {
   const ancho = c.width;
   const alto = c.height;
+  ctx.imageSmoothingEnabled = false;
 
   ctx.fillStyle = "#334";
   ctx.fillRect(0, 0, ancho, alto / 2);
@@ -303,12 +332,14 @@ function dibujar3D() {
     const r = lanzarRayo(anguloRayo);
     const dist = Math.max(0.05, r.dist * Math.cos(anguloRayo - jugador.angulo));
     const altura = distProy / dist;
+    const y0 = (alto - altura) / 2;
 
-    const brillo = Math.max(0.25, 1 - dist / 10);
-    const base = r.lado === 0 ? 210 : 150;
-    const v = Math.floor(base * brillo);
-    ctx.fillStyle = "rgb(" + v + "," + v + "," + v + ")";
-    ctx.fillRect(x, (alto - altura) / 2, COL, altura);
+    const texX = Math.min(TEX - 1, Math.floor(r.u * TEX));
+    ctx.drawImage(textura, texX, 0, 1, TEX, x, y0, COL, altura);
+
+    const brillo = Math.max(0.25, 1 - dist / 10) * (r.lado === 0 ? 1 : 0.7);
+    ctx.fillStyle = "rgba(0,0,0," + (1 - brillo) + ")";
+    ctx.fillRect(x, y0, COL, altura);
   }
 }
 
