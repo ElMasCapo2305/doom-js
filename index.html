@@ -5,6 +5,14 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
+<script>
+window.onerror = function (mensaje, origen, linea) {
+  document.body.style.background = "#400";
+  document.body.innerHTML =
+    "<pre style='color:#fff;font-size:15px;white-space:pre-wrap;padding:12px'>" +
+    "Error: " + mensaje + "\nLínea: " + linea + "</pre>";
+};
+</script>
 <style>
 html, body { margin: 0; overflow: hidden; background: #000; touch-action: none; }
 canvas { display: block; }
@@ -257,7 +265,6 @@ function reducirMitad(src, tam) {
   }
   return out;
         }
-}
 crearTextura();
 
 const buf = document.createElement("canvas");
@@ -702,7 +709,6 @@ function dibujar3D() {
   ctx.drawImage(buf, 0, 0, w, h, 0, 0, c.width, c.height);
                                         }
 
-function dibujarMinimapa() {
 function dibujarMinimapa() {
   const R = Math.min(c.height * 0.22, 75);
   const cx = R + 10;
