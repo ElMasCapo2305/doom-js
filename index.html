@@ -2,6 +2,9 @@
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <style>
 html, body { margin: 0; overflow: hidden; background: #000; touch-action: none; }
 canvas { display: block; }
@@ -38,67 +41,148 @@ const tiposControl = ["botones", "joystick"];
 const calidades = [
   { nombre: "Baja", res: 200 },
   { nombre: "Media", res: 320 },
-  { nombre: "Alta", res: 480 }
+  { nombre: "Alta", res: 480 },
+  { nombre: "Muy alta", res: 800 }
 ];
 let controles = "botones";
 let calidad = 1;
 let autoAjuste = true;
+let sensibilidad = 5;
+let fovGrados = 90;
+let mostrarFps = true;
+let pantallaCompleta = false;
 try {
-  if (localStorage.getItem("controles") === "joystick") controles = "joystick";
-  const q = parseInt(localStorage.getItem("calidad"), 10);
-  if (q >= 0 && q < calidades.length) calidad = q;
-  if (localStorage.getItem("autoAjuste") === "0") autoAjuste = false;
+  const g = JSON.parse(localStorage.getItem("ajustes")) || {};
+  if (g.controles === "joystick") controles = "joystick";
+  if (g.calidad >= 0 && g.calidad < calidades.length) calidad = g.calidad;
+  if (g.autoAjuste === false) autoAjuste = false;
+  if (g.sensibilidad >= 1 && g.sensibilidad <= 10) sensibilidad = g.sensibilidad;
+  if (g.fovGrados >= 60 && g.fovGrados <= 120) fovGrados = g.fovGrados;
+  if (g.mostrarFps === false) mostrarFps = false;
 } catch (e) {}
 let res = calidades[calidad].res;
 const RES_MIN = 120;
 
 function guardarAjustes() {
   try {
-    localStorage.setItem("controles", controles);
-    localStorage.setItem("calidad", calidad);
-    localStorage.setItem("autoAjuste", autoAjuste ? "1" : "0");
+    localStorage.setItem("ajustes", JSON.stringify({
+      controles, calidad, autoAjuste, sensibilidad, fovGrados, mostrarFps
+    }));
   } catch (e) {}
 }
 
+const pestanas = ["Controles", "Gráficos", "General"];
+let pestana = 0;
+
 const ajustes = [
   {
-    titulo: "Controles",
+    pestana: 0,
+    titulo: "Tipo de control",
+    tipo: "opciones",
     textos: ["Botones", "Joystick"],
     leer: () => tiposControl.indexOf(controles),
     escribir: i => { controles = tiposControl[i]; soltarControles(); }
   },
   {
+    pestana: 0,
+    titulo: "Sensibilidad de giro",
+    tipo: "numero",
+    min: 1,
+    max: 10,
+    paso: 1,
+    leer: () => sensibilidad,
+    escribir: v => { sensibilidad = v; aplicarSensibilidad(); }
+  },
+  {
+    pestana: 1,
     titulo: "Calidad",
+    tipo: "opciones",
     textos: calidades.map(q => q.nombre),
     leer: () => calidad,
     escribir: i => { calidad = i; res = calidades[i].res; ajustarBuffer(); }
   },
   {
+    pestana: 1,
     titulo: "Ajuste automático",
+    tipo: "opciones",
     textos: ["Sí", "No"],
     leer: () => autoAjuste ? 0 : 1,
     escribir: i => { autoAjuste = i === 0; }
+  },
+  {
+    pestana: 1,
+    titulo: "Campo de visión",
+    tipo: "numero",
+    min: 60,
+    max: 120,
+    paso: 5,
+    sufijo: "°",
+    leer: () => fovGrados,
+    escribir: v => { fovGrados = v; aplicarFov(); }
+  },
+  {
+    pestana: 2,
+    titulo: "Pantalla completa",
+    tipo: "opciones",
+    textos: ["Sí", "No"],
+    leer: () => pantallaCompleta ? 0 : 1,
+    escribir: i => { pantallaCompleta = i === 0; }
+  },
+  {
+    pestana: 2,
+    titulo: "Mostrar FPS",
+    tipo: "opciones",
+    textos: ["Sí", "No"],
+    leer: () => mostrarFps ? 0 : 1,
+    escribir: i => { mostrarFps = i === 0; }
   }
 ];
 
-const mapa = [
-  [1,1,1,1,1,1,1,1],
-  [1,0,0,0,0,0,0,1],
-  [1,0,1,0,0,1,0,1],
-  [1,0,0,0,0,0,0,1],
-  [1,0,0,1,0,0,0,1],
-  [1,0,0,0,0,0,0,1],
-  [1,1,1,1,1,1,1,1]
-];
+function ajustesActuales() {
+  return ajustes.filter(a => a.pestana === pestana);
+}
+
+function crearMapaPrueba(cols, filas) {
+  const m = [];
+  for (let f = 0; f < filas; f++) {
+    const fila = [];
+    for (let col = 0; col < cols; col++) {
+      const borde = f === 0 || col === 0 || f === filas - 1 || col === cols - 1;
+      const pilar = f % 5 === 0 && col % 5 === 0;
+      fila.push(borde || pilar ? 1 : 0);
+    }
+    m.push(fila);
+  }
+  for (let i = 10; i <= 24; i++) {
+    m[10][i] = 1;
+    m[24][i] = 1;
+    m[i][10] = 1;
+    m[i][24] = 1;
+  }
+  m[17][10] = 0;
+  m[10][17] = 0;
+  return m;
+}
+
+const mapa = crearMapaPrueba(40, 40);
 const jugador = { x: 1.5, y: 1.5, angulo: 0 };
 const VEL = 1.8;
-const GIRO = 2.4;
+let GIRO = 2.4 * sensibilidad / 5;
 const RADIO = 60;
-const SENS = 0.008;
+let SENS = 0.015 * sensibilidad / 5;
 const FRANJA = 56;
-const FOV = Math.PI / 3;
+let FOV = fovGrados * Math.PI / 180;
 const MARGEN = 0.2;
-const MOSTRAR_FPS = true;
+
+function aplicarFov() {
+  FOV = fovGrados * Math.PI / 180;
+  ajustarBuffer();
+}
+
+function aplicarSensibilidad() {
+  SENS = 0.015 * sensibilidad / 5;
+  GIRO = 2.4 * sensibilidad / 5;
+}
 
 function rgb(r, g, b) {
   return (255 << 24) | (b << 16) | (g << 8) | r;
@@ -179,13 +263,32 @@ function ajustar() {
   by = c.height - bh;
   bw = c.width / 4;
   rectSup = { x: c.width - 110, y: 6, w: 100, h: 44 };
-  tamMini = Math.floor(Math.min(c.width * 0.25, 120) / mapa[0].length);
+  tamMini = Math.max(2, Math.floor(Math.min(c.width * 0.25, 160) / Math.max(mapa[0].length, mapa.length)));
   construirMinimapa();
   ajustarBuffer();
 }
 ajustar();
 addEventListener("resize", ajustar);
-
+function aplicarPantallaCompleta() {
+  const dentroFs = !!document.fullscreenElement;
+  try {
+    if (pantallaCompleta && !dentroFs) {
+      const p = document.documentElement.requestFullscreen();
+      p.then(() => {
+        try { screen.orientation.lock("landscape").catch(() => {}); } catch (e) {}
+      }, () => { pantallaCompleta = false; });
+    } else if (!pantallaCompleta && dentroFs) {
+      document.exitFullscreen();
+    }
+  } catch (e) {
+    pantallaCompleta = false;
+  }
+}
+c.addEventListener("pointerup", aplicarPantallaCompleta);
+document.addEventListener("fullscreenchange", () => {
+  pantallaCompleta = !!document.fullscreenElement;
+});
+  
 function irA(nuevo) {
   if (nuevo === "pausa" && estado === "juego") {
     instantanea.width = c.width;
@@ -299,11 +402,17 @@ function rectMenu(i) {
 }
 
 function rectOpcion(fila, i, n) {
-  const sep = 12;
-  const total = Math.min(c.width * 0.9, 480);
+  const sep = 8;
+  const x0 = c.width * 0.42;
+  const total = c.width - 16 - x0;
   const w = (total - sep * (n - 1)) / n;
-  const x0 = (c.width - total) / 2;
-  return { x: x0 + i * (w + sep), y: c.height * 0.27 + fila * 86 + 28, w: w, h: 44 };
+  return { x: x0 + i * (w + sep), y: 70 + fila * 64, w: w, h: 48 };
+}
+
+function rectPestana(i) {
+  const sep = 8;
+  const w = (c.width - 128 - sep * (pestanas.length - 1)) / pestanas.length;
+  return { x: 8 + i * (w + sep), y: 6, w: w, h: 44 };
 }
 
 c.addEventListener("pointerdown", e => {
@@ -319,17 +428,28 @@ c.addEventListener("pointerdown", e => {
       }
     }
   } else {
-    if (estado === "opciones") {
-      for (let f = 0; f < ajustes.length; f++) {
-        const a = ajustes[f];
-        for (let i = 0; i < a.textos.length; i++) {
-          if (dentro(x, y, rectOpcion(f, i, a.textos.length))) {
-            a.escribir(i);
-            guardarAjustes();
+        if (estado === "opciones") {
+      for (let i = 0; i < pestanas.length; i++) {
+        if (dentro(x, y, rectPestana(i))) pestana = i;
+      }
+      const lista = ajustesActuales();
+      for (let f = 0; f < lista.length; f++) {
+        const a = lista[f];
+        if (a.tipo === "numero") {
+          if (dentro(x, y, rectOpcion(f, 0, 3))) {
+            a.escribir(Math.max(a.min, a.leer() - a.paso));
+          }
+          if (dentro(x, y, rectOpcion(f, 2, 3))) {
+            a.escribir(Math.min(a.max, a.leer() + a.paso));
+          }
+        } else {
+          for (let i = 0; i < a.textos.length; i++) {
+            if (dentro(x, y, rectOpcion(f, i, a.textos.length))) a.escribir(i);
           }
         }
       }
-    }
+      guardarAjustes();
+  }
     if (dentro(x, y, rectSup)) {
       soltarControles();
       irA(estado === "juego" ? "pausa" : volverA);
@@ -505,28 +625,55 @@ function dibujarMenu() {
 function dibujarOpciones() {
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, c.width, c.height);
-  ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = "red";
-  ctx.font = "bold 48px sans-serif";
-  ctx.fillText("Opciones", c.width / 2, c.height * 0.14);
-  for (let f = 0; f < ajustes.length; f++) {
-    const a = ajustes[f];
-    const elegido = a.leer();
+
+  ctx.textAlign = "center";
+  ctx.font = "22px sans-serif";
+  for (let i = 0; i < pestanas.length; i++) {
+    const r = rectPestana(i);
+    ctx.fillStyle = i === pestana ? "#b00" : "#333";
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = "white";
+    ctx.fillText(pestanas[i], r.x + r.w / 2, r.y + r.h / 2);
+  }
+
+  const lista = ajustesActuales();
+  for (let f = 0; f < lista.length; f++) {
+    const a = lista[f];
     ctx.fillStyle = "white";
     ctx.font = "20px sans-serif";
-    ctx.fillText(a.titulo, c.width / 2, c.height * 0.27 + f * 86 + 10);
+    ctx.textAlign = "left";
+    ctx.fillText(a.titulo, 16, 70 + f * 64 + 24);
+
+    ctx.textAlign = "center";
     ctx.font = "22px sans-serif";
-    for (let i = 0; i < a.textos.length; i++) {
-      const r = rectOpcion(f, i, a.textos.length);
-      ctx.fillStyle = i === elegido ? "#b00" : "#333";
+    const textos = a.tipo === "numero"
+      ? ["−", a.leer() + (a.sufijo || ""), "+"]
+      : a.textos;
+    const elegido = a.tipo === "numero" ? -1 : a.leer();
+    for (let i = 0; i < textos.length; i++) {
+      const r = rectOpcion(f, i, textos.length);
+      let fondo = i === elegido ? "#b00" : "#333";
+      if (a.tipo === "numero" && i === 1) fondo = "#111";
+      ctx.fillStyle = fondo;
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.fillStyle = "white";
-      ctx.fillText(a.textos[i], r.x + r.w / 2, r.y + r.h / 2);
+      ctx.fillText(textos[i], r.x + r.w / 2, r.y + r.h / 2);
     }
   }
   dibujarBotonSup("Volver");
 }
+
+function dibujarGirar() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "white";
+  ctx.font = "22px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("Gira el teléfono", c.width / 2, c.height / 2 - 18);
+  ctx.fillText("para jugar en horizontal", c.width / 2, c.height / 2 + 18);
+  }
 
 function dibujarPantallaVacia() {
   ctx.fillStyle = "#000";
@@ -604,7 +751,7 @@ function dibujarJuego() {
 
   dibujarBotonSup("Pausa");
 
-  if (MOSTRAR_FPS) {
+  if (mostrarFps) {
     ctx.fillStyle = "yellow";
     ctx.font = "14px sans-serif";
     ctx.textAlign = "left";
@@ -617,6 +764,11 @@ let tAnterior = 0;
 function bucle(t) {
   const dt = Math.min(0.05, (t - tAnterior) / 1000);
   tAnterior = t;
+  if (c.height > c.width) {
+    dibujarGirar();
+    requestAnimationFrame(bucle);
+    return;
+  }
   contarFps(t);
 
   if (estado === "juego") {
@@ -637,4 +789,4 @@ function bucle(t) {
 requestAnimationFrame(bucle);
 </script>
 </body>
-  </html>
+</html>
