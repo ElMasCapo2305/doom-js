@@ -183,6 +183,34 @@ function crearMapaPrueba(cols, filas) {
 }
 
 const mapa = crearMapaPrueba(40, 40);
+const paredesLibres = [
+  [3, 3, 9, 3, 0.1],
+  [26, 13, 32, 19, 0.15],
+  [12, 13, 12, 18, 0.3]
+];
+
+function esquinas(x1, y1, x2, y2, g) {
+  const largo = Math.hypot(x2 - x1, y2 - y1);
+  const ux = (x2 - x1) / largo;
+  const uy = (y2 - y1) / largo;
+  const vx = -uy * g / 2;
+  const vy = ux * g / 2;
+  return [
+    [x1 + vx, y1 + vy],
+    [x2 + vx, y2 + vy],
+    [x2 - vx, y2 - vy],
+    [x1 - vx, y1 - vy]
+  ];
+}
+
+function agregarPared(lista, x1, y1, x2, y2, g) {
+  const q = esquinas(x1, y1, x2, y2, g);
+  for (let i = 0; i < 4; i++) {
+    const a = q[i];
+    const b = q[(i + 1) % 4];
+    lista.push([a[0], a[1], b[0], b[1]]);
+  }
+       }
 const jugador = { x: 1.5, y: 1.5, angulo: 0 };
 const VEL = 1.8;
 let GIRO = 2.4 * sensibilidad / 5;
@@ -288,6 +316,18 @@ function construirMinimapa() {
       t.fillRect(col * PXC, f * PXC, PXC - 1, PXC - 1);
     }
   }
+  t.fillStyle = "rgb(120,200,255)";
+  t.strokeStyle = "rgb(120,200,255)";
+  t.lineWidth = 2;
+  for (const p of paredesLibres) {
+    const q = esquinas(p[0], p[1], p[2], p[3], p[4]);
+    t.beginPath();
+    t.moveTo(q[0][0] * PXC, q[0][1] * PXC);
+    for (let i = 1; i < 4; i++) t.lineTo(q[i][0] * PXC, q[i][1] * PXC);
+    t.closePath();
+    t.fill();
+    t.stroke();
+     }
 }
 
 function ajustarBuffer() {
@@ -525,10 +565,36 @@ function actualizar(dt) {
   const dx = (Math.cos(a) * adelante - Math.sin(a) * lado) * VEL * dt;
   const dy = (Math.sin(a) * adelante + Math.cos(a) * lado) * VEL * dt;
 
-  const nx = jugador.x + dx;
-  const ny = jugador.y + dy;
-  if (!choca(nx, jugador.y)) jugador.x = nx;
-  if (!choca(jugador.x, ny)) jugador.y = ny;
+    if (dx !== 0 || dy !== 0) {
+    jugador.x += dx;
+    jugador.y += dy;
+    empujar();
+    }
+}
+function empujar() {
+  for (let vuelta = 0; vuelta < 3; vuelta++) {
+    let empujado = false;
+    for (let i = 0; i < nSegs; i++) {
+      const k = i * 6;
+      const x1 = segs[k];
+      const y1 = segs[k + 1];
+      const sx = segs[k + 2] - x1;
+      const sy = segs[k + 3] - y1;
+      let t = ((jugador.x - x1) * sx + (jugador.y - y1) * sy) / (sx * sx + sy * sy);
+      t = Math.max(0, Math.min(1, t));
+      const ex = jugador.x - (x1 + sx * t);
+      const ey = jugador.y - (y1 + sy * t);
+      const d2 = ex * ex + ey * ey;
+      if (d2 < MARGEN * MARGEN && d2 > 1e-12) {
+        const d = Math.sqrt(d2);
+        const f = (MARGEN - d) / d;
+        jugador.x += ex * f;
+        jugador.y += ey * f;
+        empujado = true;
+      }
+    }
+    if (!empujado) break;
+  }
 }
 
 const NEAR = 0.05;
@@ -582,7 +648,11 @@ function construirSegmentos() {
       }
     }
   }
-
+  
+  for (const p of paredesLibres) {
+    agregarPared(lista, p[0], p[1], p[2], p[3], p[4]);
+  }
+  
   nSegs = lista.length;
   segs = new Float32Array(nSegs * 6);
   for (let i = 0; i < nSegs; i++) {
