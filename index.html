@@ -49,6 +49,7 @@ let autoAjuste = true;
 let sensibilidad = 5;
 let fovGrados = 90;
 let mostrarFps = true;
+let mipmaps = true;
 let pantallaCompleta = false;
 try {
   const g = JSON.parse(localStorage.getItem("ajustes")) || {};
@@ -59,6 +60,7 @@ try {
   if (g.sensibilidad >= 1 && g.sensibilidad <= 10) sensibilidad = g.sensibilidad;
   if (g.fovGrados >= 60 && g.fovGrados <= 120) fovGrados = g.fovGrados;
   if (g.mostrarFps === false) mostrarFps = false;
+  if (g.mipmaps === false) mipmaps = false;
 } catch (e) {}
 let res = calidades[calidad].res;
 const RES_MIN = 320;
@@ -66,7 +68,7 @@ const RES_MIN = 320;
 function guardarAjustes() {
   try {
     localStorage.setItem("ajustes", JSON.stringify({
-    controles, calidad: calidades[calidad].nombre, autoAjuste, sensibilidad, fovGrados, mostrarFps
+    controles, calidad: calidades[calidad].nombre, autoAjuste, sensibilidad, fovGrados, mostrarFps, mipmaps
     }));
   } catch (e) {}
 }
@@ -119,6 +121,14 @@ const ajustes = [
     sufijo: "°",
     leer: () => fovGrados,
     escribir: v => { fovGrados = v; aplicarFov(); }
+  },
+  {
+    pestana: 1,
+    titulo: "Mipmaps (texturas lejanas)",
+    tipo: "opciones",
+    textos: ["Sí", "No"],
+    leer: () => mipmaps ? 0 : 1,
+    escribir: i => { mipmaps = i === 0; }
   },
   {
     pestana: 2,
@@ -196,6 +206,7 @@ const textura = document.createElement("canvas");
 textura.width = TEX;
 textura.height = TEX;
 const texNivel = [];
+const texMips = [texNivel];
 
 function crearTextura() {
   const t = textura.getContext("2d");
@@ -211,15 +222,41 @@ function crearTextura() {
     }
   }
   const base = new Uint32Array(t.getImageData(0, 0, TEX, TEX).data.buffer);
-  for (let n = 0; n < NIVELES; n++) {
-    const f = 1 - 0.85 * n / (NIVELES - 1);
-    const sombreada = new Uint32Array(TEX * TEX);
-    for (let i = 0; i < TEX * TEX; i++) {
-      const p = base[i];
-      sombreada[i] = rgb((p & 255) * f, ((p >> 8) & 255) * f, ((p >> 16) & 255) * f);
+  let origen = base;
+  for (let m = 0; m < 4; m++) {
+    const ts = TEX >> m;
+    if (m > 0) origen = reducirMitad(origen, ts << 1);
+    const niveles = m === 0 ? texNivel : [];
+    for (let n = 0; n < NIVELES; n++) {
+      const f = 1 - 0.85 * n / (NIVELES - 1);
+      const sombreada = new Uint32Array(ts * ts);
+      for (let i = 0; i < ts * ts; i++) {
+        const p = origen[i];
+        sombreada[i] = rgb((p & 255) * f, ((p >> 8) & 255) * f, ((p >> 16) & 255) * f);
+      }
+      niveles.push(sombreada);
     }
-    texNivel.push(sombreada);
+    if (m > 0) texMips.push(niveles);
+        }
+}
+function reducirMitad(src, tam) {
+  const n = tam >> 1;
+  const out = new Uint32Array(n * n);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = 2 * y * tam + 2 * x;
+      const p1 = src[i];
+      const p2 = src[i + 1];
+      const p3 = src[i + tam];
+      const p4 = src[i + tam + 1];
+      const r = ((p1 & 255) + (p2 & 255) + (p3 & 255) + (p4 & 255)) >> 2;
+      const g = (((p1 >> 8) & 255) + ((p2 >> 8) & 255) + ((p3 >> 8) & 255) + ((p4 >> 8) & 255)) >> 2;
+      const b = (((p1 >> 16) & 255) + ((p2 >> 16) & 255) + ((p3 >> 16) & 255) + ((p4 >> 16) & 255)) >> 2;
+      out[y * n + x] = rgb(r, g, b);
+    }
   }
+  return out;
+        }
 }
 crearTextura();
 
@@ -231,16 +268,17 @@ const instantanea = document.createElement("canvas");
 const rayo = { dist: 0, lado: 0, u: 0 };
 
 let bw, bh, by, rectSup, tamMini;
+const PXC = 12;
+const CELDAS_MINI = 14;
 
 function construirMinimapa() {
-  const m = tamMini;
-  minimapa.width = mapa[0].length * m;
-  minimapa.height = mapa.length * m;
+  minimapa.width = mapa[0].length * PXC;
+  minimapa.height = mapa.length * PXC;
   const t = minimapa.getContext("2d");
   for (let f = 0; f < mapa.length; f++) {
     for (let col = 0; col < mapa[f].length; col++) {
-      t.fillStyle = mapa[f][col] === 1 ? "rgba(200,200,200,0.8)" : "rgba(0,0,0,0.5)";
-      t.fillRect(col * m, f * m, m - 1, m - 1);
+      t.fillStyle = mapa[f][col] === 1 ? "rgb(200,200,200)" : "rgb(40,40,40)";
+      t.fillRect(col * PXC, f * PXC, PXC - 1, PXC - 1);
     }
   }
 }
@@ -406,7 +444,7 @@ function rectOpcion(fila, i, n) {
   const x0 = c.width * 0.42;
   const total = c.width - 16 - x0;
   const w = (total - sep * (n - 1)) / n;
-  return { x: x0 + i * (w + sep), y: 70 + fila * 64, w: w, h: 48 };
+  return { x: x0 + i * (w + sep), y: 62 + fila * 56, w: w, h: 48 };
 }
 
 function rectPestana(i) {
@@ -635,15 +673,25 @@ function dibujar3D() {
 
     const brillo = Math.max(0.25, 1 - dist / 10) * segs[id * 6 + 5];
     const nivel = Math.min(NIVELES - 1, ((1 - brillo) * (NIVELES - 1) / 0.85 + 0.5) | 0);
-    const tex = texNivel[nivel];
+        let m = 0;
+    if (mipmaps) {
+      const r = TEX / altura;
+      if (r > 6) m = 3;
+      else if (r > 3) m = 2;
+      else if (r > 1.5) m = 1;
+    }
+    const ts = TEX >> m;
+    const tex = texMips[m][nivel];
     const s = sBuf[x];
-    const texX = Math.min(TEX - 1, ((s - Math.floor(s)) * TEX) | 0);
+    const texX = Math.min(ts - 1, ((s - Math.floor(s)) * ts) | 0);
 
-    const paso = TEX / altura;
+    const paso = ts / altura;
     let texPos = Math.max(0, (y0 - inicio) * paso);
+    const mascara = ts - 1;
+    const desp = 6 - m;
     let pos = y0 * w + x;
     for (let y = y0; y < y1; y++) {
-      d[pos] = tex[(((texPos | 0) & 63) << 6) + texX];
+      d[pos] = tex[(((texPos | 0) & mascara) << desp) + texX];
       texPos += paso;
       pos += w;
     }
@@ -655,22 +703,39 @@ function dibujar3D() {
                                         }
 
 function dibujarMinimapa() {
-  const m = tamMini;
-  ctx.drawImage(minimapa, 8, 8);
-  const px = 8 + jugador.x * m;
-  const py = 8 + jugador.y * m;
+function dibujarMinimapa() {
+  const R = Math.min(c.height * 0.22, 75);
+  const cx = R + 10;
+  const cy = R + 10;
+  const k = (2 * R) / CELDAS_MINI / PXC;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = "rgba(0,0,0,0.6)";
+  ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+  ctx.imageSmoothingEnabled = true;
+  ctx.translate(cx, cy);
+  ctx.rotate(-jugador.angulo - Math.PI / 2);
+  ctx.scale(k, k);
+  ctx.drawImage(minimapa, -jugador.x * PXC, -jugador.y * PXC);
+  ctx.restore();
+
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(255,255,255,0.6)";
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.stroke();
+
   ctx.fillStyle = "red";
   ctx.beginPath();
-  ctx.arc(px, py, m / 3, 0, Math.PI * 2);
+  ctx.moveTo(cx, cy - 7);
+  ctx.lineTo(cx - 5, cy + 6);
+  ctx.lineTo(cx + 5, cy + 6);
+  ctx.closePath();
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "yellow";
-  ctx.beginPath();
-  ctx.moveTo(px, py);
-  ctx.lineTo(px + Math.cos(jugador.angulo) * m,
-             py + Math.sin(jugador.angulo) * m);
-  ctx.stroke();
-}
+             }
 
 function dibujarBotonSup(texto) {
   ctx.fillStyle = "rgba(255,255,255,0.2)";
@@ -722,7 +787,7 @@ function dibujarOpciones() {
     ctx.fillStyle = "white";
     ctx.font = "20px sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText(a.titulo, 16, 70 + f * 64 + 24);
+    ctx.fillText(a.titulo, 16, 62 + f * 56 + 24);
 
     ctx.textAlign = "center";
     ctx.font = "22px sans-serif";
