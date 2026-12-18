@@ -35,18 +35,51 @@ const menus = {
 };
 
 const tiposControl = ["botones", "joystick"];
-const textosControl = ["Botones", "Joystick"];
+const calidades = [
+  { nombre: "Baja", res: 200 },
+  { nombre: "Media", res: 320 },
+  { nombre: "Alta", res: 480 }
+];
 let controles = "botones";
+let calidad = 1;
+let autoAjuste = true;
 try {
-  controles = localStorage.getItem("controles");
+  if (localStorage.getItem("controles") === "joystick") controles = "joystick";
+  const q = parseInt(localStorage.getItem("calidad"), 10);
+  if (q >= 0 && q < calidades.length) calidad = q;
+  if (localStorage.getItem("autoAjuste") === "0") autoAjuste = false;
 } catch (e) {}
-if (controles !== "joystick") controles = "botones";
+let res = calidades[calidad].res;
+const RES_MIN = 120;
 
 function guardarAjustes() {
   try {
     localStorage.setItem("controles", controles);
+    localStorage.setItem("calidad", calidad);
+    localStorage.setItem("autoAjuste", autoAjuste ? "1" : "0");
   } catch (e) {}
 }
+
+const ajustes = [
+  {
+    titulo: "Controles",
+    textos: ["Botones", "Joystick"],
+    leer: () => tiposControl.indexOf(controles),
+    escribir: i => { controles = tiposControl[i]; soltarControles(); }
+  },
+  {
+    titulo: "Calidad",
+    textos: calidades.map(q => q.nombre),
+    leer: () => calidad,
+    escribir: i => { calidad = i; res = calidades[i].res; ajustarBuffer(); }
+  },
+  {
+    titulo: "Ajuste automático",
+    textos: ["Sí", "No"],
+    leer: () => autoAjuste ? 0 : 1,
+    escribir: i => { autoAjuste = i === 0; }
+  }
+];
 
 const mapa = [
   [1,1,1,1,1,1,1,1],
@@ -65,7 +98,6 @@ const SENS = 0.008;
 const FRANJA = 56;
 const FOV = Math.PI / 3;
 const MARGEN = 0.2;
-const RES = 320;
 const MOSTRAR_FPS = true;
 
 function rgb(r, g, b) {
@@ -129,6 +161,17 @@ function construirMinimapa() {
   }
 }
 
+function ajustarBuffer() {
+  const escala = res / Math.max(c.width, c.height);
+  resX = Math.max(1, Math.round(c.width * escala));
+  resY = Math.max(1, Math.round(c.height * escala));
+  buf.width = resX;
+  buf.height = resY;
+  imagen = bctx.createImageData(resX, resY);
+  datos = new Uint32Array(imagen.data.buffer);
+  distProy = (resX / 2) / Math.tan(FOV / 2);
+}
+
 function ajustar() {
   c.width = window.innerWidth;
   c.height = window.innerHeight;
@@ -138,15 +181,7 @@ function ajustar() {
   rectSup = { x: c.width - 110, y: 6, w: 100, h: 44 };
   tamMini = Math.floor(Math.min(c.width * 0.25, 120) / mapa[0].length);
   construirMinimapa();
-
-  const escala = RES / Math.max(c.width, c.height);
-  resX = Math.max(1, Math.round(c.width * escala));
-  resY = Math.max(1, Math.round(c.height * escala));
-  buf.width = resX;
-  buf.height = resY;
-  imagen = bctx.createImageData(resX, resY);
-  datos = new Uint32Array(imagen.data.buffer);
-  distProy = (resX / 2) / Math.tan(FOV / 2);
+  ajustarBuffer();
 }
 ajustar();
 addEventListener("resize", ajustar);
@@ -263,11 +298,12 @@ function rectMenu(i) {
   return { x: (c.width - w) / 2, y: c.height * 0.32 + i * 72, w: w, h: 56 };
 }
 
-function rectControl(i) {
-  const w = Math.min(c.width * 0.35, 200);
-  const sep = 16;
-  const x0 = c.width / 2 - w - sep / 2;
-  return { x: x0 + i * (w + sep), y: c.height * 0.42, w: w, h: 56 };
+function rectOpcion(fila, i, n) {
+  const sep = 12;
+  const total = Math.min(c.width * 0.9, 480);
+  const w = (total - sep * (n - 1)) / n;
+  const x0 = (c.width - total) / 2;
+  return { x: x0 + i * (w + sep), y: c.height * 0.27 + fila * 86 + 28, w: w, h: 44 };
 }
 
 c.addEventListener("pointerdown", e => {
@@ -284,11 +320,13 @@ c.addEventListener("pointerdown", e => {
     }
   } else {
     if (estado === "opciones") {
-      for (let i = 0; i < tiposControl.length; i++) {
-        if (dentro(x, y, rectControl(i))) {
-          controles = tiposControl[i];
-          guardarAjustes();
-          soltarControles();
+      for (let f = 0; f < ajustes.length; f++) {
+        const a = ajustes[f];
+        for (let i = 0; i < a.textos.length; i++) {
+          if (dentro(x, y, rectOpcion(f, i, a.textos.length))) {
+            a.escribir(i);
+            guardarAjustes();
+          }
         }
       }
     }
@@ -470,17 +508,22 @@ function dibujarOpciones() {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "red";
-  ctx.font = "bold 56px sans-serif";
-  ctx.fillText("Opciones", c.width / 2, c.height * 0.15);
-  ctx.fillStyle = "white";
-  ctx.font = "26px sans-serif";
-  ctx.fillText("Controles", c.width / 2, c.height * 0.33);
-  for (let i = 0; i < tiposControl.length; i++) {
-    const r = rectControl(i);
-    ctx.fillStyle = controles === tiposControl[i] ? "#b00" : "#333";
-    ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.font = "bold 48px sans-serif";
+  ctx.fillText("Opciones", c.width / 2, c.height * 0.14);
+  for (let f = 0; f < ajustes.length; f++) {
+    const a = ajustes[f];
+    const elegido = a.leer();
     ctx.fillStyle = "white";
-    ctx.fillText(textosControl[i], r.x + r.w / 2, r.y + r.h / 2);
+    ctx.font = "20px sans-serif";
+    ctx.fillText(a.titulo, c.width / 2, c.height * 0.27 + f * 86 + 10);
+    ctx.font = "22px sans-serif";
+    for (let i = 0; i < a.textos.length; i++) {
+      const r = rectOpcion(f, i, a.textos.length);
+      ctx.fillStyle = i === elegido ? "#b00" : "#333";
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.fillStyle = "white";
+      ctx.fillText(a.textos[i], r.x + r.w / 2, r.y + r.h / 2);
+    }
   }
   dibujarBotonSup("Volver");
 }
@@ -519,12 +562,25 @@ function dibujarJoystick() {
 let fpsTexto = "";
 let fpsCuenta = 0;
 let fpsTiempo = 0;
+let fpsBajos = 0;
 function contarFps(t) {
   fpsCuenta++;
   if (t - fpsTiempo >= 500) {
-    fpsTexto = Math.round(fpsCuenta * 1000 / (t - fpsTiempo)) + " fps";
+    const fps = fpsCuenta * 1000 / (t - fpsTiempo);
+    fpsTexto = Math.round(fps) + " fps";
     fpsCuenta = 0;
     fpsTiempo = t;
+
+    if (estado === "juego" && autoAjuste) {
+      fpsBajos = fps < 30 ? fpsBajos + 1 : 0;
+      if (fpsBajos >= 4 && res > RES_MIN) {
+        res = Math.max(RES_MIN, Math.round(res * 0.8));
+        fpsBajos = 0;
+        ajustarBuffer();
+      }
+    } else {
+      fpsBajos = 0;
+    }
   }
 }
 
@@ -553,7 +609,7 @@ function dibujarJuego() {
     ctx.font = "14px sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText(fpsTexto, 8, 16 + mapa.length * tamMini);
+    ctx.fillText(fpsTexto + " · " + resX + "×" + resY, 8, 16 + mapa.length * tamMini);
   }
 }
 
@@ -581,4 +637,4 @@ function bucle(t) {
 requestAnimationFrame(bucle);
 </script>
 </body>
-</html>
+  </html>
