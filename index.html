@@ -1017,17 +1017,5 @@ requestAnimationFrame(bucle);
 <script src="editor.js?v=3"></script>
 <script src="niveles.js?v=1"></script>
 <script src="paneles.js?v=1"></script>
-<script>
-try {
-  alert(
-    "editor.js: " + (typeof edDibujar) +
-    "\nniveles.js: " + (typeof nvDibujar) +
-    "\ndestino del menú: " + menus.menu.opciones[1].destino +
-    "\nniveles guardados: " + (typeof nivelesLista !== "undefined" ? nivelesLista.length : "no existe")
-  );
-} catch (e) {
-  alert("Error de diagnóstico: " + e.message);
-}
-</script>
 </body>
 </html>
