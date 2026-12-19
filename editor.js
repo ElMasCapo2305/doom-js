@@ -1,3 +1,5 @@
+// ===== Editor de niveles =====
+
 const spawn = { x: 1.5, y: 1.5, angulo: 0 };
 const mapaPrueba = mapa.map(fila => fila.slice());
 const paredesPrueba = paredesLibres.map(p => p.slice());
@@ -39,8 +41,7 @@ const edAyudas = {
 };
 
 const r2 = v => Math.round(v * 100) / 100;
-const snap = v => Math.round(v / SNAP) * SNAP;
-
+const snap = v => Math.max(0, Math.min(Math.max(mapa[0].length, mapa.length), Math.round(v / SNAP) * SNAP));
 function avisar(texto) {
   aviso = texto;
   avisoHasta = performance.now() + 2600;
@@ -59,6 +60,57 @@ function aMundo(sx, sy) {
   return [(sx - c.width / 2) / vista.zoom + vista.x,
           (sy - edAreaAlto() / 2) / vista.zoom + vista.y];
 }
+const capa = document.createElement("canvas");
+let capaSucia = true;
+let capaPx = 16;
+
+function reconstruirCapa() {
+  const cols = mapa[0].length;
+  const filas = mapa.length;
+  capaPx = Math.max(6, Math.min(32, Math.floor(2048 / Math.max(cols, filas))));
+  capa.width = cols * capaPx;
+  capa.height = filas * capaPx;
+  const t = capa.getContext("2d");
+  t.fillStyle = "#1e252d";
+  t.fillRect(0, 0, capa.width, capa.height);
+
+  t.fillStyle = "#b8b8b8";
+  t.beginPath();
+  for (let f = 0; f < filas; f++) {
+    for (let col = 0; col < cols; col++) {
+      if (mapa[f][col] === 1) t.rect(col * capaPx, f * capaPx, capaPx, capaPx);
+    }
+  }
+  t.fill();
+
+  t.strokeStyle = "rgba(255,255,255,0.07)";
+  t.lineWidth = 1;
+  t.beginPath();
+  for (let col = 0; col <= cols; col++) {
+    t.moveTo(col * capaPx + 0.5, 0);
+    t.lineTo(col * capaPx + 0.5, capa.height);
+  }
+  for (let f = 0; f <= filas; f++) {
+    t.moveTo(0, f * capaPx + 0.5);
+    t.lineTo(capa.width, f * capaPx + 0.5);
+  }
+  t.stroke();
+
+  t.fillStyle = "#78c8ff";
+  t.strokeStyle = "#78c8ff";
+  for (const w of paredesLibres) {
+    const q = esquinas(w[0], w[1], w[2], w[3], w[4]);
+    t.beginPath();
+    t.moveTo(q[0][0] * capaPx, q[0][1] * capaPx);
+    for (let i = 1; i < 4; i++) t.lineTo(q[i][0] * capaPx, q[i][1] * capaPx);
+    t.closePath();
+    t.fill();
+    t.stroke();
+  }
+  capaSucia = false;
+}
+
+// ----- El nivel como datos -----
 
 function nivelAObjeto() {
   return {
@@ -104,13 +156,7 @@ function validarNivel(n) {
 function aplicarNivel(n) {
   mapa.length = 0;
   for (const fila of n.mapa) mapa.push(fila.split("").map(Number));
-  const filas = mapa.length;
-  const cols = mapa[0].length;
-  for (let f = 0; f < filas; f++) {
-    for (let col = 0; col < cols; col++) {
-      if (f === 0 || col === 0 || f === filas - 1 || col === cols - 1) mapa[f][col] = 1;
-    }
-  }
+
   paredesLibres.length = 0;
   for (const p of (n.paredes || [])) paredesLibres.push(p.slice());
   const i = n.inicio || [1.5, 1.5, 0];
@@ -121,6 +167,7 @@ function aplicarNivel(n) {
 }
 
 function reconstruir() {
+  capaSucia = true;
   construirSegmentos();
   construirMinimapa();
 }
@@ -160,6 +207,8 @@ function probar() {
   irA("juego");
 }
 
+// ----- Deshacer -----
+
 function guardarHistorial() {
   historial.push(JSON.stringify(nivelAObjeto()));
   if (historial.length > 40) historial.shift();
@@ -181,12 +230,17 @@ function cambioHecho() {
   if (!inicioValido()) avisar("Ojo: el inicio está dentro de una pared");
 }
 
+// ----- Herramientas -----
+
 function celdaEditable(f, col) {
-  return f > 0 && col > 0 && f < mapa.length - 1 && col < mapa[0].length - 1;
+    return f >= 0 && col >= 0 && f < mapa.length && col < mapa[0].length;
 }
 
 function ponerCelda(f, col, valor) {
-  if (celdaEditable(f, col)) mapa[f][col] = valor;
+    if (celdaEditable(f, col)) {
+    mapa[f][col] = valor;
+    capaSucia = true;
+    }
 }
 
 function borrarEn(wx, wy) {
@@ -287,6 +341,8 @@ function terminarHerramienta(x, y) {
   pintando = null;
 }
 
+// ----- Mover y hacer zoom con dos dedos -----
+
 function empezarGesto() {
   toque = null;
   trazo = null;
@@ -308,10 +364,12 @@ function moverGesto() {
   const mx = (a.x + b.x) / 2;
   const my = (a.y + b.y) / 2;
   const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-  vista.zoom = Math.max(8, Math.min(120, gesto.zoom * d / gesto.dist));
+  vista.zoom = Math.max(8, Math.min(64, gesto.zoom * d / gesto.dist));
   vista.x = gesto.mundo[0] - (mx - c.width / 2) / vista.zoom;
   vista.y = gesto.mundo[1] - (my - edAreaAlto() / 2) / vista.zoom;
 }
+
+// ----- Botones y paneles -----
 
 function edRectBoton(i) {
   const n = edBotones.length;
@@ -381,6 +439,8 @@ function ejecutarBoton(id) {
     panelAbierto = false;
   }
 }
+
+// ----- Exportar e importar -----
 
 const entrada = document.createElement("input");
 entrada.type = "file";
@@ -474,6 +534,8 @@ function restaurarPrueba() {
   avisar("Nivel de prueba restaurado");
 }
 
+// ----- Toques -----
+
 c.addEventListener("pointerdown", e => {
   if (estado !== "editor") return;
   if (performance.now() - edEntroEn < 300) return;
@@ -527,11 +589,13 @@ c.addEventListener("wheel", e => {
   if (estado !== "editor") return;
   e.preventDefault();
   const antes = aMundo(e.clientX, e.clientY);
-  vista.zoom = Math.max(8, Math.min(120, vista.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+  vista.zoom = Math.max(8, Math.min(64, vista.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
   const despues = aMundo(e.clientX, e.clientY);
   vista.x += antes[0] - despues[0];
   vista.y += antes[1] - despues[1];
 }, { passive: false });
+
+// ----- Dibujo -----
 
 function edTexto(texto, x, y, tam, alinea, color) {
   ctx.font = tam + "px sans-serif";
@@ -562,17 +626,10 @@ function edDibujar() {
   ctx.fillStyle = "#0d1014";
   ctx.fillRect(0, 0, c.width, c.height);
 
-  const x0 = Math.max(0, Math.floor(vista.x - c.width / 2 / z));
-  const x1 = Math.min(cols - 1, Math.ceil(vista.x + c.width / 2 / z));
-  const y0 = Math.max(0, Math.floor(vista.y - H / 2 / z));
-  const y1 = Math.min(filas - 1, Math.ceil(vista.y + H / 2 / z));
-  for (let f = y0; f <= y1; f++) {
-    for (let col = x0; col <= x1; col++) {
-      const p = aPantalla(col, f);
-      ctx.fillStyle = mapa[f][col] === 1 ? "#b8b8b8" : "#1e252d";
-      ctx.fillRect(p[0], p[1], z - 1, z - 1);
-    }
-  }
+    if (capaSucia) reconstruirCapa();
+  const base0 = aPantalla(0, 0);
+  ctx.imageSmoothingEnabled = z < capaPx;
+  ctx.drawImage(capa, base0[0], base0[1], cols * z, filas * z);
 
   const esq = aPantalla(0, 0);
   ctx.lineWidth = 2;
@@ -580,9 +637,6 @@ function edDibujar() {
   ctx.strokeRect(esq[0] - 1, esq[1] - 1, cols * z + 1, filas * z + 1);
 
   ctx.lineWidth = 1;
-  ctx.fillStyle = "#78c8ff";
-  ctx.strokeStyle = "#78c8ff";
-  for (const w of paredesLibres) edPoligono(esquinas(w[0], w[1], w[2], w[3], w[4]));
 
   if (trazo) {
     const largo = Math.hypot(trazo.x2 - trazo.x1, trazo.y2 - trazo.y1);
@@ -655,6 +709,8 @@ function edDibujar() {
 
   dibujarBotonSup("Volver");
 }
+
+// ----- Conectar con el juego -----
 
 function edEntrar() {
   if (edPrimera) {
