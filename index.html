@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html>
 <head>
+<script>
+window.addEventListener("error", e => {
+  alert("Error: " + e.message + "\n" + (e.filename || "").split("/").pop() + ", línea " + e.lineno);
+});
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -1010,5 +1015,17 @@ requestAnimationFrame(bucle);
 </script>
 <script src="editor.js?v=2"></script>
 <script src="niveles.js?v=1"></script>
+<script>
+try {
+  alert(
+    "editor.js: " + (typeof edDibujar) +
+    "\nniveles.js: " + (typeof nvDibujar) +
+    "\ndestino del menú: " + menus.menu.opciones[1].destino +
+    "\nniveles guardados: " + (typeof nivelesLista !== "undefined" ? nivelesLista.length : "no existe")
+  );
+} catch (e) {
+  alert("Error de diagnóstico: " + e.message);
+}
+</script>
 </body>
 </html>
