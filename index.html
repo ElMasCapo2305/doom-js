@@ -763,7 +763,7 @@ function dibujar3D() {
       else if (r > 1.5) m = 1;
     }
     const ts = TEX >> m;
-    const tex = texMips[m][nivel];
+    const tex = biblioteca[segTex[id]].mips[m][nivel];
     const s = sBuf[x];
     const texX = Math.min(ts - 1, ((s - Math.floor(s)) * ts) | 0);
 
