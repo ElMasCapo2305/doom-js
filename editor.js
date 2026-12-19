@@ -316,7 +316,7 @@ function terminarHerramienta(x, y) {
   if (herramienta === "pared") {
     if (trazo && Math.hypot(trazo.x2 - trazo.x1, trazo.y2 - trazo.y1) >= 0.25) {
       guardarHistorial();
-      paredesLibres.push([r2(trazo.x1), r2(trazo.y1), r2(trazo.x2), r2(trazo.y2), r2(grosor)]);
+      paredesLibres.push([r2(trazo.x1), r2(trazo.y1), r2(trazo.x2), r2(trazo.y2), r2(grosor), texturaPared]);
       cambioHecho();
     }
   } else if (herramienta === "bloque") {
