@@ -263,7 +263,7 @@ function borrarEn(wx, wy) {
   }
   const f = Math.floor(wy);
   const col = Math.floor(wx);
-  if (celdaEditable(f, col) && mapa[f][col] === 1) {
+    if (celdaEditable(f, col) && mapa[f][col] > 0) {
     guardarHistorial();
     mapa[f][col] = 0;
     cambioHecho();
@@ -304,7 +304,7 @@ function moverHerramienta(x, y) {
     if (pintando === null) {
       if (!celdaEditable(f, col)) return;
       guardarHistorial();
-      pintando = mapa[f][col] === 1 ? 0 : 1;
+      pintando = mapa[f][col] === bloqueActual ? 0 : bloqueActual;
     }
     ponerCelda(f, col, pintando);
   }
@@ -327,7 +327,7 @@ function terminarHerramienta(x, y) {
       const col = Math.floor(m[0]);
       if (celdaEditable(f, col)) {
         guardarHistorial();
-        mapa[f][col] = mapa[f][col] === 1 ? 0 : 1;
+        mapa[f][col] = mapa[f][col] === bloqueActual ? 0 : bloqueActual;
         cambioHecho();
       }
     }
